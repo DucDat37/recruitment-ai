@@ -37,6 +37,9 @@ def load_dictionary() -> SkillDictionary:
 def analyse(path: Path, dictionary: SkillDictionary, max_chars: int, show_text: bool) -> dict:
     started = time.perf_counter()
     result: dict = {"file": str(path)}
+    if not path.is_file():
+        result["error"] = "FILE_NOT_FOUND"
+        return result
     try:
         extracted = extract_text(path.read_bytes(), max_chars)
     except PermanentError as ex:
@@ -76,8 +79,16 @@ def main() -> int:
 
     paths = []
     for pattern in args.files:
-        matched = sorted(glob.glob(pattern)) or [pattern]
-        paths.extend(Path(p) for p in matched)
+        if glob.has_magic(pattern):
+            matched = sorted(glob.glob(pattern))
+            if not matched:
+                print(f"No file matches {pattern}, skipped", file=sys.stderr)
+            paths.extend(Path(p) for p in matched)
+        else:
+            paths.append(Path(pattern))
+    if not paths:
+        print("No resume file to analyse", file=sys.stderr)
+        return 1
 
     dictionary = load_dictionary()
     print(f"Loaded {len(dictionary)} skill names and aliases", file=sys.stderr)
