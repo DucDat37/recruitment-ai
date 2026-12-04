@@ -1,0 +1,55 @@
+# recruitment-ai
+
+Service Python phân tích CV cho backend [recruitment-be](../recruitment-be) (đồ án tốt nghiệp).
+
+- Đọc CV (PDF, DOCX) đã tải lên Cloudinary.
+- Trích thông tin và kỹ năng bằng LLM chạy local (Ollama) kết hợp từ điển kỹ năng trong MySQL (UC-20).
+- Tạo embedding cho CV và lưu vào Qdrant (UC-21).
+
+Service không mở cổng HTTP. Nó là một worker lấy tác vụ từ bảng `ai_processing_jobs` trong MySQL dùng chung với backend. Chi tiết: [docs/plan-giai-doan-5.md](docs/plan-giai-doan-5.md).
+
+## Cài đặt (Windows, PowerShell)
+
+Cần có: Python 3.13, MySQL đã chạy migration của recruitment-be, Ollama, Docker Desktop (cho Qdrant).
+
+```powershell
+cd D:\recruitment-ai
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env      # rồi điền DB_PASSWORD, CLOUDINARY_URL
+```
+
+Nếu PowerShell chặn `Activate.ps1`, chạy một lần: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+Model LLM và Qdrant:
+
+```powershell
+ollama pull qwen3:4b
+docker compose up -d        # Qdrant, dashboard ở http://localhost:6333/dashboard
+```
+
+## Kiểm tra kết nối
+
+```powershell
+python scripts\check_connections.py
+```
+
+MySQL là bắt buộc; Ollama và Qdrant chưa chạy thì chỉ hiện cảnh báo.
+
+## Chạy test
+
+```powershell
+pytest -m "not db"          # không cần MySQL
+pytest                      # gồm cả test cần MySQL
+```
+
+## Cấu trúc
+
+| Thư mục | Nội dung |
+|---|---|
+| `app/` | Code của worker |
+| `scripts/` | Script chạy tay: kiểm tra kết nối, thử trích xuất, thêm tác vụ |
+| `tests/` | Test pytest |
+| `samples/` | CV mẫu để thử (không commit) |
+| `docs/` | Plan và tài liệu |
