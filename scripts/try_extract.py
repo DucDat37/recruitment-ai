@@ -1,0 +1,91 @@
+"""Runs extraction on resume files on this machine and prints the result as JSON.
+
+Nothing is written to the database; the skill dictionary is read from MySQL. Examples:
+
+    python scripts\\try_extract.py samples\\cv1.pdf
+    python scripts\\try_extract.py samples\\*.docx --show-text
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.config import get_settings  # noqa: E402
+from app.db import connect  # noqa: E402
+from app.errors import PermanentError  # noqa: E402
+from app.extract.dictionary import SkillDictionary  # noqa: E402
+from app.extract.text import extract_text  # noqa: E402
+
+
+def load_dictionary() -> SkillDictionary:
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            return SkillDictionary.load(cur)
+    finally:
+        conn.close()
+
+
+def analyse(path: Path, dictionary: SkillDictionary, max_chars: int, show_text: bool) -> dict:
+    started = time.perf_counter()
+    result: dict = {"file": str(path)}
+    try:
+        extracted = extract_text(path.read_bytes(), max_chars)
+    except PermanentError as ex:
+        result["error"] = ex.code
+        result["detail"] = ex.detail
+        return result
+    matches = dictionary.find_in_text(extracted.text)
+    result.update(
+        {
+            "type": extracted.file_type.value,
+            "chars": len(extracted.text),
+            "truncated": extracted.truncated,
+            "dictionarySkills": [
+                {
+                    "skillId": m.skill_id,
+                    "name": m.name,
+                    "matchedText": m.matched_text,
+                    "inSkillsSection": m.in_skills_section,
+                    "occurrences": m.occurrences,
+                }
+                for m in matches
+            ],
+            "seconds": round(time.perf_counter() - started, 2),
+        }
+    )
+    if show_text:
+        result["text"] = extracted.text
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("files", nargs="+", help="resume files; wildcards such as samples\\*.pdf are allowed")
+    parser.add_argument("--show-text", action="store_true", help="include the extracted text")
+    args = parser.parse_args()
+
+    paths = []
+    for pattern in args.files:
+        matched = sorted(glob.glob(pattern)) or [pattern]
+        paths.extend(Path(p) for p in matched)
+
+    dictionary = load_dictionary()
+    print(f"Loaded {len(dictionary)} skill names and aliases", file=sys.stderr)
+    max_chars = get_settings().max_text_chars
+    results = [analyse(path, dictionary, max_chars, args.show_text) for path in paths]
+    # Windows consoles may not be UTF-8; write bytes so Vietnamese text prints correctly.
+    sys.stdout.buffer.write(json.dumps(results, ensure_ascii=False, indent=2).encode("utf-8"))
+    sys.stdout.buffer.write(b"\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -37,6 +37,18 @@ python scripts\check_connections.py
 
 MySQL là bắt buộc; Ollama và Qdrant chưa chạy thì chỉ hiện cảnh báo.
 
+## Thử trích xuất trên CV ở máy
+
+Đặt CV mẫu vào `samples/` rồi chạy (cần MySQL để đọc từ điển kỹ năng, không ghi gì vào DB):
+
+```powershell
+python scripts\try_extract.py samples\cv1.pdf
+python scripts\try_extract.py samples\*.pdf samples\*.docx > result.json
+python scripts\try_extract.py samples\cv1.docx --show-text
+```
+
+Kết quả là JSON: loại file, số ký tự, có bị cắt không, danh sách kỹ năng tìm thấy theo từ điển. Mở `result.json` bằng VS Code để đọc tiếng Việt đúng dấu.
+
 ## Chạy test
 
 ```powershell
