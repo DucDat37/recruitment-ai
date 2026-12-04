@@ -40,6 +40,13 @@ _OTHER_HEADINGS = (
     "contact", "lien he", "reference", "nguoi tham chieu", "ngoai ngu", "language",
 )
 _MAX_HEADING_WORDS_FOR_SUFFIX = 3
+
+# A label such as "Tech: React, Node" or "Công cụ: Git" marks a line as a list of skills even outside the
+# skills section (typical in project descriptions).
+_SKILL_LABEL = re.compile(
+    r"(?:^|[^a-z0-9])(?:tech|tech stack|technolog(?:y|ies)|cong nghe|cong cu|tools?|skills?|ky nang|"
+    r"framework|frameworks|ngon ngu)\s*:"
+)
 _MAX_HEADING_CHARS = 40
 _MAX_HEADING_WORDS = 5
 
@@ -177,7 +184,8 @@ def _is_ambiguous(key: str) -> bool:
 
 
 def _lines_with_sections(text: str) -> List[Tuple[str, bool]]:
-    """Normalized non-empty lines, each with whether it lies in a skills section (heading included)."""
+    """Normalized non-empty lines, each with whether it lies in a skills section (heading included) or is
+    itself a labelled skill list."""
     result: List[Tuple[str, bool]] = []
     in_skills = False
     for raw_line in text.split("\n"):
@@ -189,7 +197,7 @@ def _lines_with_sections(text: str) -> List[Tuple[str, bool]]:
             in_skills = True
         elif heading == "other":
             in_skills = False
-        result.append((line, in_skills))
+        result.append((line, in_skills or _SKILL_LABEL.search(line) is not None))
     return result
 
 

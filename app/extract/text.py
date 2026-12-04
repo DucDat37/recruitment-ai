@@ -84,13 +84,73 @@ def _pdf_text(content: bytes) -> str:
     try:
         if document.needs_pass:
             raise PermanentError("ENCRYPTED_PDF", "the PDF is password protected")
-        return "\n\n".join(page.get_text("text") for page in document)
+        return "\n\n".join(_page_text(page) for page in document)
     except PermanentError:
         raise
     except Exception as ex:  # noqa: BLE001
         raise PermanentError("UNREADABLE_FILE", f"cannot read PDF ({ex.__class__.__name__})") from ex
     finally:
         document.close()
+
+
+_COLUMN_GAP = 2.0
+"""Points of tolerance when deciding whether a block lies left or right of a column split."""
+_MIN_BLOCKS_PER_COLUMN = 3
+
+
+def _page_text(page) -> str:
+    """Text of one page in reading order.
+
+    The order of text in a PDF file follows how the file was produced, not how the page reads; Canva exports
+    in particular store sections in seemingly random order. Blocks are therefore re-ordered by position: top
+    to bottom, or column by column when the page has two columns (a sidebar layout).
+    """
+    blocks = [
+        (b[0], b[1], b[2], b[3], b[4])
+        for b in page.get_text("blocks")
+        if b[6] == 0 and b[4].strip()
+    ]
+    return "\n".join(text.strip("\n") for *_, text in _reading_order(blocks, page.rect.width))
+
+
+def _reading_order(blocks, page_width: float):
+    """Blocks ``(x0, y0, x1, y1, text)`` sorted for reading; see _page_text."""
+    by_position = sorted(blocks, key=lambda b: (round(b[1]), b[0]))
+    split = _column_split(blocks, page_width)
+    if split is None:
+        return by_position
+    left = [b for b in by_position if b[2] <= split + _COLUMN_GAP]
+    right = [b for b in by_position if b[0] >= split - _COLUMN_GAP and b not in left]
+    spanning = [b for b in by_position if b not in left and b not in right]
+    columns_top = min(b[1] for b in left + right)
+    header = [b for b in spanning if b[1] < columns_top]
+    footer = [b for b in spanning if b[1] >= columns_top]
+    return header + left + right + footer
+
+
+def _column_split(blocks, page_width: float):
+    """The x position of a vertical gap that splits the page into two columns, or None for one column.
+
+    A split is accepted when at most one block in ten (at least one) crosses it, such as a full-width
+    header, and each side holds at least three blocks. Among accepted splits the one crossing the fewest blocks wins.
+    """
+    if len(blocks) < 2 * _MIN_BLOCKS_PER_COLUMN:
+        return None
+    best = None
+    x = page_width * 0.2
+    while x <= page_width * 0.8:
+        crossing = sum(1 for b in blocks if b[0] < x - _COLUMN_GAP and b[2] > x + _COLUMN_GAP)
+        left = sum(1 for b in blocks if b[2] <= x + _COLUMN_GAP)
+        right = sum(1 for b in blocks if b[0] >= x - _COLUMN_GAP)
+        if (
+            crossing <= max(1, len(blocks) // 10)
+            and left >= _MIN_BLOCKS_PER_COLUMN
+            and right >= _MIN_BLOCKS_PER_COLUMN
+            and (best is None or crossing < best[0])
+        ):
+            best = (crossing, x)
+        x += 5
+    return None if best is None else best[1]
 
 
 # ---------------------------------------------------------------- DOCX

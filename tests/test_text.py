@@ -169,3 +169,42 @@ def test_broken_docx_is_permanent_error():
 def test_tidy_keeps_lines_and_squeezes_blank_runs():
     raw = "  Name \r\n\r\n\r\n\r\nSkills:  Java\t\tSQL \x00\n"
     assert tidy(raw) == "Name\n\nSkills: Java SQL"
+
+
+# ---------------------------------------------------------------- PDF reading order
+
+
+def make_pdf_with_blocks(blocks, width=595, height=842) -> bytes:
+    """``blocks`` are (x, y, text) written in the given order, which becomes the content-stream order."""
+    document = pymupdf.open()
+    page = document.new_page(width=width, height=height)
+    for x, y, text in blocks:
+        page.insert_text((x, y), text)
+    data = document.tobytes()
+    document.close()
+    return data
+
+
+def test_single_column_pdf_is_read_top_to_bottom_whatever_the_stream_order():
+    pdf = make_pdf_with_blocks(
+        [
+            (40, 500, "PROJECTS " + "x" * 60),
+            (40, 100, "NGUYEN VAN A " + "y" * 60),
+            (40, 300, "TECHNICAL SKILLS " + "z" * 60),
+            (40, 200, "EDUCATION " + "w" * 60),
+        ]
+    )
+    lines = extract_text(pdf, 10_000).text.splitlines()
+    assert [line.split()[0] for line in lines] == ["NGUYEN", "EDUCATION", "TECHNICAL", "PROJECTS"]
+
+
+def test_two_column_pdf_is_read_column_by_column():
+    sidebar = [(30, 150 + 40 * i, f"Sidebar {i}") for i in range(4)]
+    main = [(230, 150 + 40 * i, f"Main column line {i} " + "m" * 40) for i in range(4)]
+    header = [(30, 60, "NGUYEN VAN A - Backend Developer - a@example.com - 0901234567 - Ha Noi, Viet Nam")]
+    pdf = make_pdf_with_blocks(main + header + sidebar)
+
+    lines = extract_text(pdf, 10_000).text.splitlines()
+
+    assert lines[0].startswith("NGUYEN VAN A")
+    assert [line.split()[0] for line in lines[1:]] == ["Sidebar"] * 4 + ["Main"] * 4

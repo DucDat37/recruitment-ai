@@ -154,3 +154,11 @@ def test_skill_headings_with_a_prefix_open_the_skills_section(dictionary, headin
     text = f"Experience\nGo\n{heading}\nGo\n"
     [match] = dictionary.find_in_text(text)
     assert match.occurrences == 1 and match.in_skills_section
+
+
+@pytest.mark.parametrize("label", ["Tech:", "Tech stack:", "Công nghệ:", "Công cụ :", "Technologies:"])
+def test_labelled_skill_list_counts_outside_skills_section(dictionary, label):
+    text = f"Projects\nTeam size: 3 · Role: Front-end · {label} React, Node, Go\nI go to work and react calmly.\n"
+    matches = {m.skill_id: m for m in dictionary.find_in_text(text)}
+    assert set(matches) == {11, 7, 6}
+    assert all(m.occurrences == 1 and m.in_skills_section for m in matches.values())
