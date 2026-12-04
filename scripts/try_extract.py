@@ -3,7 +3,8 @@
 Nothing is written to the database; the skill dictionary is read from MySQL. Examples:
 
     python scripts\\try_extract.py samples\\cv1.pdf
-    python scripts\\try_extract.py samples\\*.docx --show-text
+    python scripts\\try_extract.py samples\\*.pdf samples\\*.docx --output result.json
+    python scripts\\try_extract.py samples\\cv1.docx --show-text --output result.json
 """
 
 from __future__ import annotations
@@ -70,6 +71,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="+", help="resume files; wildcards such as samples\\*.pdf are allowed")
     parser.add_argument("--show-text", action="store_true", help="include the extracted text")
+    parser.add_argument("--output", help="write the JSON to this file (UTF-8) instead of the console")
     args = parser.parse_args()
 
     paths = []
@@ -81,9 +83,14 @@ def main() -> int:
     print(f"Loaded {len(dictionary)} skill names and aliases", file=sys.stderr)
     max_chars = get_settings().max_text_chars
     results = [analyse(path, dictionary, max_chars, args.show_text) for path in paths]
-    # Windows consoles may not be UTF-8; write bytes so Vietnamese text prints correctly.
-    sys.stdout.buffer.write(json.dumps(results, ensure_ascii=False, indent=2).encode("utf-8"))
-    sys.stdout.buffer.write(b"\n")
+    output = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        # Write the file ourselves: PowerShell's ">" re-encodes program output and breaks Vietnamese text.
+        Path(args.output).write_text(output, encoding="utf-8")
+        print(f"Wrote {len(results)} result(s) to {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.write(output)
     return 0
 
 

@@ -17,3 +17,6 @@ qdrant_storage/
 # Editors
 .idea/
 .vscode/
+
+# Output of scripts/try_extract.py (contains resume content)
+result*.json

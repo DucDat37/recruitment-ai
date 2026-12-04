@@ -43,11 +43,11 @@ MySQL là bắt buộc; Ollama và Qdrant chưa chạy thì chỉ hiện cảnh 
 
 ```powershell
 python scripts\try_extract.py samples\cv1.pdf
-python scripts\try_extract.py samples\*.pdf samples\*.docx > result.json
-python scripts\try_extract.py samples\cv1.docx --show-text
+python scripts\try_extract.py samples\*.pdf samples\*.docx --output result.json
+python scripts\try_extract.py samples\cv1.docx --show-text --output result.json
 ```
 
-Kết quả là JSON: loại file, số ký tự, có bị cắt không, danh sách kỹ năng tìm thấy theo từ điển. Mở `result.json` bằng VS Code để đọc tiếng Việt đúng dấu.
+Kết quả là JSON: loại file, số ký tự, có bị cắt không, danh sách kỹ năng tìm thấy theo từ điển. Dùng `--output` thay cho `>` của PowerShell (`>` làm hỏng tiếng Việt), rồi mở `result.json` bằng VS Code.
 
 ## Chạy test
 
