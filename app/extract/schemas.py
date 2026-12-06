@@ -19,14 +19,31 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 SCHEMA_VERSION = 1
 
+_NULL_WORDS = frozenset({"", "null", "none", "n/a", "na", "-", "unknown"})
+MAX_SHORT_TEXT_CHARS = 80
+"""Longer names, titles and roles are descriptions the model put in the wrong field; they become null."""
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _null_words_to_none(cls, value):
+        """Small models sometimes write the text "null" or "N/A" instead of JSON null."""
+        if isinstance(value, str):
+            value = value.strip()
+            return None if value.lower() in _NULL_WORDS else value
+        return value
+
+
+def _short_or_none(value: Optional[str]) -> Optional[str]:
+    return value if value is None or len(value) <= MAX_SHORT_TEXT_CHARS else None
 
 
 # ---------------------------------------------------------------- returned by the LLM
@@ -57,11 +74,21 @@ class Experience(_Model):
     """``YYYY-MM``, or null while the job is current."""
     is_current: bool = False
 
+    @field_validator("company", "title")
+    @classmethod
+    def _short(cls, value: Optional[str]) -> Optional[str]:
+        return _short_or_none(value)
+
 
 class Project(_Model):
     name: Optional[str] = None
     role: Optional[str] = None
     technologies: List[str] = Field(default_factory=list)
+
+    @field_validator("role")
+    @classmethod
+    def _short(cls, value: Optional[str]) -> Optional[str]:
+        return _short_or_none(value)
 
 
 class Certification(_Model):

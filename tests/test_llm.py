@@ -49,7 +49,14 @@ class FakeClient:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return {"message": {"role": "assistant", "content": answer}, "eval_count": 100}
+        return {
+            "message": {"role": "assistant", "content": answer},
+            "eval_count": 100,
+            "prompt_eval_count": 1500,
+            "load_duration": 2_000_000_000,
+            "prompt_eval_duration": 30_500_000_000,
+            "eval_duration": 60_000_000_000,
+        }
 
 
 def test_valid_answer_on_first_try():
@@ -85,6 +92,7 @@ def test_invalid_answer_is_retried_with_the_error():
     assert outcome.attempts == 2
     assert outcome.result is not None
     assert outcome.output_tokens == 200
+    assert outcome.timings == {"load": 4.0, "prompt": 61.0, "generate": 120.0, "promptTokens": 3000}
     retry_messages = client.calls[1]["messages"]
     assert retry_messages[2] == {"role": "assistant", "content": '{"skills": "Java"}'}
     assert "skills" in retry_messages[3]["content"]
@@ -136,3 +144,19 @@ def test_missing_keys_still_validate():
     result = LlmResumeResult.model_validate_json('{"skills": ["Java"]}')
     assert result.awards == []
     assert result.contact.email is None
+
+
+def test_null_text_and_misplaced_descriptions_become_null():
+    long_text = "Chịu trách nhiệm phân tích đối tượng mục tiêu, phác thảo thông điệp truyền thông chính và triển khai."
+    result = LlmResumeResult.model_validate(
+        {
+            "contact": {"email": "null", "location": " N/A "},
+            "experience": [{"company": "null", "title": "Thực tập sinh Marketing"}],
+            "projects": [{"name": "Đồ án môn học", "role": long_text}],
+        }
+    )
+    assert result.contact.email is None
+    assert result.contact.location is None
+    assert result.experience[0].company is None
+    assert result.experience[0].title == "Thực tập sinh Marketing"
+    assert result.projects[0].role is None

@@ -12,9 +12,9 @@ attempt the task falls back to the dictionary result with ``LLM_UNAVAILABLE`` (s
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import ValidationError
 
@@ -41,6 +41,9 @@ class LlmOutcome:
     seconds: float
     output_tokens: Optional[int]
     """Tokens generated over all calls, when Ollama reports them (to compare models)."""
+    timings: Dict[str, float] = field(default_factory=dict)
+    """Seconds spent by Ollama over all calls: ``load`` (model into memory), ``prompt`` (reading the resume,
+    with ``promptTokens``) and ``generate`` (writing the answer). Empty when Ollama does not report them."""
 
 
 class LlmExtractor:
@@ -61,11 +64,13 @@ class LlmExtractor:
             {"role": "user", "content": f"Resume text:\n<<<\n{resume_text}\n>>>"},
         ]
         output_tokens: Optional[int] = None
+        timings: Dict[str, float] = {}
         for attempt in range(1, MAX_ATTEMPTS + 1):
             response = self._chat(messages)
             tokens = _get(response, "eval_count")
             if isinstance(tokens, int):
                 output_tokens = (output_tokens or 0) + tokens
+            _add_timings(timings, response)
             content = _get(_get(response, "message"), "content") or ""
             try:
                 result = LlmResumeResult.model_validate_json(content)
@@ -73,8 +78,8 @@ class LlmExtractor:
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": _retry_message(ex)})
                 continue
-            return LlmOutcome(result, attempt, None, _elapsed(started), output_tokens)
-        return LlmOutcome(None, MAX_ATTEMPTS, WARNING_INVALID_OUTPUT, _elapsed(started), output_tokens)
+            return LlmOutcome(result, attempt, None, _elapsed(started), output_tokens, timings)
+        return LlmOutcome(None, MAX_ATTEMPTS, WARNING_INVALID_OUTPUT, _elapsed(started), output_tokens, timings)
 
     def _chat(self, messages: List[dict]):
         import httpx
@@ -115,6 +120,20 @@ def _retry_message(error: ValidationError) -> str:
         f"That answer does not follow the schema ({problems}). "
         "Answer again with the complete JSON object following the schema exactly."
     )
+
+
+_TIMING_FIELDS = (("load", "load_duration"), ("prompt", "prompt_eval_duration"), ("generate", "eval_duration"))
+
+
+def _add_timings(timings: Dict[str, float], response: Any) -> None:
+    """Adds Ollama's durations (nanoseconds) to ``timings`` in seconds."""
+    for name, key in _TIMING_FIELDS:
+        value = _get(response, key)
+        if isinstance(value, (int, float)):
+            timings[name] = round(timings.get(name, 0) + value / 1e9, 2)
+    prompt_tokens = _get(response, "prompt_eval_count")
+    if isinstance(prompt_tokens, int):
+        timings["promptTokens"] = timings.get("promptTokens", 0) + prompt_tokens
 
 
 def _get(obj: Any, key: str) -> Any:

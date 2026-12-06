@@ -61,7 +61,7 @@ Biến môi trường (`app/config.py`, đọc bằng `pydantic-settings`):
 | `OLLAMA_URL` | `http://localhost:11434` | |
 | `LLM_MODEL` | `qwen3:4b` | Chốt ở M2 |
 | `LLM_NUM_CTX` | `8192` | |
-| `LLM_TIMEOUT_SECONDS` | `300` | CPU chậm thì tăng |
+| `LLM_TIMEOUT_SECONDS` | `600` | CPU chậm thì tăng; `qwen3:8b` trên CV dài có lúc quá 300 giây |
 | `QDRANT_URL` | `http://localhost:6333` | |
 | `EMBEDDING_MODEL` | `intfloat/multilingual-e5-base` | |
 | `POLL_INTERVAL_SECONDS` | `3` | Hàng đợi rỗng thì ngủ bấy lâu |

@@ -80,6 +80,7 @@ def analyse(
             "attempts": outcome.attempts,
             "seconds": outcome.seconds,
             "outputTokens": outcome.output_tokens,
+            **outcome.timings,
         }
     result["confidence"] = merged.confidence
     result["extractedData"] = merged.data.to_json_dict()
