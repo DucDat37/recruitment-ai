@@ -7,6 +7,10 @@ Two layers:
 - ``ExtractedData`` is what is stored in ``resume_extractions.extracted_data`` and returned by recruitment-be to
   the candidate: the LLM fields plus what Python computes (skill ids, total experience, warnings).
 
+There are no free-text descriptions (summary, job or project descriptions): writing them out is the slowest
+part of the answer on CPU and invites the model to paraphrase, and the full text is kept in
+``resume_extractions.extracted_text`` anyway.
+
 JSON keys are camelCase, as in the contract; Python attributes are snake_case. Always dump with
 ``by_alias=True``. Adding or removing a field means raising ``SCHEMA_VERSION`` and the prompt version.
 """
@@ -52,13 +56,11 @@ class Experience(_Model):
     end_date: Optional[str] = None
     """``YYYY-MM``, or null while the job is current."""
     is_current: bool = False
-    description: Optional[str] = None
 
 
 class Project(_Model):
     name: Optional[str] = None
     role: Optional[str] = None
-    description: Optional[str] = None
     technologies: List[str] = Field(default_factory=list)
 
 
@@ -84,7 +86,6 @@ class LlmResumeResult(_Model):
     """ISO 639-1 code of the main language of the resume, such as ``vi`` or ``en``."""
     contact: Contact = Field(default_factory=Contact)
     headline: Optional[str] = None
-    summary: Optional[str] = None
     education: List[Education] = Field(default_factory=list)
     experience: List[Experience] = Field(default_factory=list)
     projects: List[Project] = Field(default_factory=list)
@@ -134,7 +135,6 @@ class ExtractedData(_Model):
     language: Optional[str] = None
     contact: Contact = Field(default_factory=Contact)
     headline: Optional[str] = None
-    summary: Optional[str] = None
     education: List[Education] = Field(default_factory=list)
     experience: List[Experience] = Field(default_factory=list)
     projects: List[Project] = Field(default_factory=list)

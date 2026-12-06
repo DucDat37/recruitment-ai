@@ -22,6 +22,9 @@ SKILLS = [
     (3, "MySQL", "mysql"),
     (4, "Go", "go"),
     (5, "Giao tiếp", "giao tiep"),
+    (6, "Git", "git"),
+    (7, "GitHub", "github"),
+    (8, "Python", "python"),
 ]
 ALIASES = [(4, "golang")]
 
@@ -191,3 +194,38 @@ def test_find_phone(text, expected):
 def test_find_email():
     assert find_email("Liên hệ: tran.dat-37@mail.example.edu.vn.") == "tran.dat-37@mail.example.edu.vn"
     assert find_email("no email here @ all") is None
+
+
+def test_compound_skills_are_split_when_a_part_is_known(dictionary):
+    text = "Skills\nJava (Spring Boot), Python (FastAPI), Git/GitHub, UI/UX Design\n" + "x " * 200
+    llm = outcome(skills=["Java (Spring Boot)", "Python (FastAPI)", "Git/GitHub", "UI/UX Design"])
+
+    data = merge(text, False, [], dictionary, llm, TODAY).data
+
+    assert [(s.name, s.matched_text, s.source) for s in data.skills] == [
+        ("Java", "Java", "LLM"),
+        ("Spring Boot", "Spring Boot", "LLM"),
+        ("Python", "Python", "LLM"),
+        ("Git", "Git", "LLM"),
+        ("GitHub", "GitHub", "LLM"),
+    ]
+    assert data.unmatched_skills == ["FastAPI", "UI/UX Design"]
+
+
+@pytest.mark.parametrize(
+    "llm_email, expected",
+    [("me@example.com", "me@example.com"), ("reallygreatsite.com", None), ("@handle", None)],
+)
+def test_llm_email_kept_only_when_valid(dictionary, llm_email, expected):
+    text = "Nguyễn Văn A\nreallygreatsite.com\n@handle\n" + "x " * 200
+    llm = outcome(contact=Contact(email=llm_email, phone="+1 234 567 890"))
+
+    data = merge(text, False, [], dictionary, llm, TODAY).data
+
+    assert data.contact.email == expected
+    assert data.contact.phone == "+1 234 567 890"
+
+
+def test_llm_phone_without_enough_digits_is_dropped(dictionary):
+    llm = outcome(contact=Contact(phone="Phone"))
+    assert merge("x " * 200, False, [], dictionary, llm, TODAY).data.contact.phone is None

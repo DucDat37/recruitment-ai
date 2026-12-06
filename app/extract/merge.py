@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from app.extract.dictionary import DictionaryMatch, SkillDictionary
+from app.extract.dictionary import DictionaryMatch, SkillDictionary, SkillEntry
 from app.extract.llm import LlmOutcome
 from app.extract.schemas import Contact, ExtractedData, Experience, LlmResumeResult, ResumeSkill
 from app.normalize import normalize
@@ -45,9 +45,13 @@ MAX_SKILL_CHARS = 50
 MAX_SKILL_WORDS = 5
 """LLM "skills" longer than this are sentences, not skill names, and are dropped."""
 
+_COMPOUND_SEPARATORS = re.compile(r"[/()\[\],;]")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 # Vietnamese numbers: 0 or +84 followed by 9 or 10 digits, with single spaces, dots or dashes between digits.
 _PHONE = re.compile(r"(?<![\w+])(\(\+84\)|\+84|0)[\s.\-]?(\d(?:[\s.\-]?\d){8,9})(?!\d)")
+
+_MIN_PHONE_DIGITS = 8
+_MAX_PHONE_DIGITS = 15
 
 _CURRENT_WORDS = frozenset(
     {"present", "now", "current", "currently", "today", "hien tai", "hien nay", "nay", "den nay", "con lam"}
@@ -99,7 +103,6 @@ def merge(
                 "language": result.language,
                 "contact": result.contact,
                 "headline": result.headline,
-                "summary": result.summary,
                 "education": result.education,
                 "experience": experience,
                 "projects": result.projects,
@@ -134,20 +137,28 @@ def merge_skills(
 
     unmatched: List[str] = []
     unmatched_keys = set()
+
+    def add_unmatched(skill_text: str) -> None:
+        key = normalize(skill_text)
+        if key not in unmatched_keys:
+            unmatched_keys.add(key)
+            unmatched.append(skill_text)
+
     for raw in llm_skills:
         skill_text = _clean_skill(raw)
         if skill_text is None or normalize(skill_text) not in normalized_text:
             continue
-        entry = dictionary.lookup(skill_text)
-        if entry is None:
-            key = normalize(skill_text)
-            if key not in unmatched_keys:
-                unmatched_keys.add(key)
-                unmatched.append(skill_text)
+        resolved = _resolve_skill(skill_text, dictionary)
+        if resolved is None:
+            add_unmatched(skill_text)
             continue
-        item = found.setdefault(entry.skill_id, {"name": entry.name, "match": None, "llm_text": None})
-        if item["llm_text"] is None:
-            item["llm_text"] = skill_text
+        for part_text, entry in resolved:
+            if entry is None:
+                add_unmatched(part_text)
+                continue
+            item = found.setdefault(entry.skill_id, {"name": entry.name, "match": None, "llm_text": None})
+            if item["llm_text"] is None:
+                item["llm_text"] = part_text
 
     skills = []
     for skill_id, item in found.items():
@@ -170,6 +181,27 @@ def merge_skills(
             )
         )
     return skills, unmatched
+
+
+def _resolve_skill(
+    skill_text: str, dictionary: SkillDictionary
+) -> Optional[List[Tuple[str, Optional[SkillEntry]]]]:
+    """Dictionary entries for one LLM skill, or None when nothing in it is in the dictionary.
+
+    A compound item such as "Java (Spring Boot)", "Git/GitHub" or "C/C++" that is not a dictionary key itself is
+    split on slashes, brackets and commas; when at least one part is a known skill, each part is returned on
+    its own (unknown parts with None). Items like "UI/UX Design", where no part is known, stay whole.
+    """
+    entry = dictionary.lookup(skill_text)
+    if entry is not None:
+        return [(skill_text, entry)]
+    parts = [part for part in (_clean_skill(piece) for piece in _COMPOUND_SEPARATORS.split(skill_text)) if part]
+    if len(parts) < 2:
+        return None
+    resolved = [(part, dictionary.lookup(part)) for part in parts]
+    if all(part_entry is None for _, part_entry in resolved):
+        return None
+    return resolved
 
 
 def _clean_skill(raw: str) -> Optional[str]:
@@ -196,11 +228,17 @@ def find_phone(text: str) -> Optional[str]:
 
 
 def _contact_with_regex(contact: Contact, text: str) -> Contact:
+    """Email and phone found in the text win; otherwise the LLM values are kept only if they look valid
+    (a small model sometimes returns the website as the email)."""
     email = find_email(text)
+    if email is None and contact.email and _EMAIL.fullmatch(contact.email.strip()):
+        email = contact.email.strip()
     phone = find_phone(text)
-    return contact.model_copy(
-        update={"email": email or contact.email, "phone": phone or contact.phone}
-    )
+    if phone is None and contact.phone:
+        digits = len(re.sub(r"\D", "", contact.phone))
+        if _MIN_PHONE_DIGITS <= digits <= _MAX_PHONE_DIGITS:
+            phone = contact.phone.strip()
+    return contact.model_copy(update={"email": email, "phone": phone})
 
 
 # ---------------------------------------------------------------- experience

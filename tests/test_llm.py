@@ -13,7 +13,6 @@ VALID = {
     "language": "vi",
     "contact": {"fullName": "Nguyễn Văn A", "email": None, "phone": None, "location": "Hà Nội"},
     "headline": "Java Backend Developer",
-    "summary": None,
     "education": [],
     "experience": [
         {
@@ -22,7 +21,6 @@ VALID = {
             "startDate": "2024-06",
             "endDate": None,
             "isCurrent": True,
-            "description": None,
         }
     ],
     "projects": [],
@@ -125,6 +123,13 @@ def test_schema_requires_every_key_and_uses_camel_case():
     assert "awards" in schema["properties"]
     experience = schema["$defs"]["Experience"]
     assert {"startDate", "endDate", "isCurrent"} <= set(experience["required"])
+
+
+def test_schema_has_no_free_text_descriptions():
+    schema = llm_json_schema()
+    assert "summary" not in schema["properties"]
+    assert "description" not in schema["$defs"]["Experience"]["properties"]
+    assert "description" not in schema["$defs"]["Project"]["properties"]
 
 
 def test_missing_keys_still_validate():

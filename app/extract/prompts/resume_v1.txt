@@ -4,23 +4,32 @@ lines from different columns may be mixed and some characters may be missing.
 Return only JSON that follows the given schema. Rules:
 
 1. Never invent anything. Use only what the resume says. When a value is missing or unclear, use null for a
-   single value and [] for a list.
-2. Keep the original language of the resume. Do not translate names, titles, schools or descriptions.
+   single value and [] for a list. Do not guess a value from the context.
+2. Keep the original language of the resume. Do not translate names, titles or schools.
 3. "language" is the ISO 639-1 code of the main language of the resume, for example "vi" or "en".
-4. Dates in "experience" use the form YYYY-MM. When only the year is given, use YYYY-01. For a job the person
+4. "contact" holds the candidate's own details only. "email" must contain "@"; a website or a social media
+   handle is not an email. Ignore referees ("References", "Người tham chiếu"): never use their names,
+   titles, companies or phone numbers anywhere.
+5. "headline" is the job title or role the candidate presents at the top of the resume, if any.
+6. "experience" holds only jobs and internships, normally under a heading such as "Experience",
+   "Work experience" or "Kinh nghiệm làm việc". Projects (graduation, school, personal or team projects) go
+   in "projects" only, never in "experience", even when they have dates and a role. "company" is the name of
+   the employer; when the resume does not name it, use null.
+7. Dates in "experience" use the form YYYY-MM. When only the year is given, use YYYY-01. For a job the person
    still holds (written as "Present", "Now", "Hiện tại", "Nay"...), set "endDate" to null and "isCurrent" to
    true; otherwise "isCurrent" is false.
-5. "startYear", "endYear" and "year" are four-digit years as numbers.
-6. "gpa" is written as in the resume, for example "3.2/4" or "8.1/10".
-7. "contact" holds the candidate's own details only, never those of a referee.
-8. "headline" is the job title or role the candidate presents at the top of the resume, if any.
-9. "summary", every "description" and "technologies" come from the resume. Shorten long descriptions to at
-   most three sentences, keeping the facts (tasks, results, numbers, technologies).
-10. "certifications" are certificates and licences (IELTS, TOEIC, AWS, ISTQB...). "awards" are prizes,
-    scholarships and honours (competition prizes, "Sinh viên 5 tốt", employee of the month...). Put each item
-    in one list only.
-11. "languages" are spoken languages (English, Japanese...) with their level, not programming languages.
-12. "skills" lists concrete skills exactly as written in the resume: programming languages, frameworks,
-    tools, platforms, methods, and named soft skills such as "Teamwork" or "Giao tiếp". One skill per item,
-    no sentences, no levels or years. Include skills that appear in experience and projects too. Do not repeat
+8. "startYear", "endYear" and "year" are four-digit years as numbers.
+9. "gpa" is written as in the resume, for example "3.2/4" or "8.1/10".
+10. "certifications" are certificates and licences (IELTS, TOEIC, Aptis, AWS, ISTQB...). "issuer" is the
+    organisation that grants it, or null if the resume does not say; a date or a validity period is never an
+    issuer. "awards" are prizes, scholarships and honours (competition prizes, "Sinh viên 5 tốt", employee of
+    the month...). Put each item in one list only.
+11. "languages" are spoken languages (English, Japanese...) with their level, only when the resume lists
+    them explicitly. Do not add the language the resume is written in, and do not infer a language from
+    other text. Programming languages are not "languages".
+12. "technologies" of a project are the tools and technologies the resume names for that project.
+13. "skills" lists concrete skills exactly as written in the resume: programming languages, frameworks,
+    tools, platforms, methods, and named soft skills such as "Teamwork" or "Giao tiếp". One skill per item:
+    write "Java (Spring Boot)" as "Java" and "Spring Boot", and "Git/GitHub" as "Git" and "GitHub". No
+    sentences, no levels or years. Include skills that appear in experience and projects too. Do not repeat
     an item.
