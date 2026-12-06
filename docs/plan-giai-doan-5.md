@@ -130,11 +130,11 @@ Thư viện: `pymysql`, `pydantic`, `pydantic-settings`, `python-dotenv`, `cloud
 ## Khung dữ liệu
 
 **LLM trả về** (`LlmResumeResult`, truyền `model_json_schema()` vào `format` của Ollama):
-`language`, `contact { fullName, email, phone, location }`, `headline`, `summary`, `education[] { school, degree, major, startYear, endYear, gpa }`, `experience[] { company, title, startDate, endDate, isCurrent, description }`, `projects[] { name, role, description, technologies[] }`, `certifications[] { name, issuer, year }`, `awards[] { name, issuer, year }`, `languages[] { name, level }`, `skills[]` (chuỗi đúng như trong CV). Schema gửi cho Ollama đánh dấu mọi khoá là bắt buộc (cho phép `null`) để model nhỏ không bỏ sót mục; Pydantic vẫn nhận JSON thiếu khoá.
+`language`, `contact { fullName, email, phone, location }`, `headline`, `education[] { school, degree, major, startYear, endYear, gpa }`, `experience[] { company, title, startDate, endDate, isCurrent }`, `projects[] { name, role, technologies[] }`, `certifications[] { name, issuer, year }`, `awards[] { name, issuer, year }`, `languages[] { name, level }`, `skills[]` (chuỗi đúng như trong CV). Schema gửi cho Ollama đánh dấu mọi khoá là bắt buộc (cho phép `null`) để model nhỏ không bỏ sót mục; Pydantic vẫn nhận JSON thiếu khoá. Không có đoạn mô tả tự do (`summary`, mô tả công việc, mô tả dự án): thử trên 9 CV mẫu, câu trả lời dài 600 đến 1100 token mà phần lớn là mô tả, trong khi text đầy đủ đã có ở `extracted_text` (chốt 07/12/2026).
 
 **Lưu vào `resume_extractions.extracted_data`** (`ExtractedData`) = các trường trên, cộng:
 - `schemaVersion: 1`.
-- `contact.email`, `contact.phone`: ưu tiên kết quả regex. Số điện thoại chỉ nhận dạng Việt Nam (`0` hoặc `+84` rồi 9 đến 10 chữ số), lưu dạng chữ số bắt đầu bằng `0`.
+- `contact.email`, `contact.phone`: ưu tiên kết quả regex; không có thì chỉ giữ giá trị của LLM khi hợp lệ (email đúng định dạng, số điện thoại 8 đến 15 chữ số). Số điện thoại chỉ nhận dạng Việt Nam (`0` hoặc `+84` rồi 9 đến 10 chữ số), lưu dạng chữ số bắt đầu bằng `0`.
 - `totalExperienceMonths`: tính bằng code, tính cả tháng bắt đầu lẫn tháng kết thúc, gộp các khoảng trùng nhau, `endDate = null` thì tính tới tháng hiện tại. Có kinh nghiệm nhưng không đọc được ngày nào thì `null`; không có kinh nghiệm thì `0`.
 - `skills[] { skillId, name, matchedText, confidence, source }` với `source` là `LLM`, `DICTIONARY` hoặc `BOTH`.
 - `unmatchedSkills[]`: kỹ năng LLM tìm được nhưng không có trong từ điển.
@@ -162,13 +162,13 @@ NFD, bỏ dấu kết hợp, `đ`/`Đ` → `d`, chữ thường, trim, gộp kho
 
 ### extract/llm.py và prompt
 - Gọi `ollama.Client(host=OLLAMA_URL).chat(model, messages, format=LlmResumeResult.model_json_schema(), think=False, options={temperature: 0, num_ctx: LLM_NUM_CTX})`, có timeout.
-- Prompt (`prompts/resume_v1.txt`, viết tiếng Anh, model tuân thủ tốt hơn): vai trò trích xuất CV; trả đúng schema; không bịa, thiếu thì `null` hoặc `[]`; ngày `YYYY-MM`, chỉ có năm thì `YYYY-01`; còn làm thì `endDate = null`, `isCurrent = true`; giữ nguyên ngôn ngữ gốc; `skills` chỉ gồm kỹ năng cụ thể (công nghệ, công cụ, kỹ năng mềm có tên rõ), không gồm câu mô tả; mô tả dài rút còn tối đa 3 câu (chạy CPU, câu trả lời càng dài càng chậm); chứng chỉ và giải thưởng tách hai danh sách.
+- Prompt (`prompts/resume_v1.txt`, viết tiếng Anh, model tuân thủ tốt hơn): vai trò trích xuất CV; trả đúng schema; không bịa, thiếu thì `null` hoặc `[]`; ngày `YYYY-MM`, chỉ có năm thì `YYYY-01`; còn làm thì `endDate = null`, `isCurrent = true`; giữ nguyên ngôn ngữ gốc; `skills` chỉ gồm kỹ năng cụ thể (công nghệ, công cụ, kỹ năng mềm có tên rõ), không gồm câu mô tả, tách "Java (Spring Boot)" thành hai mục; dự án không đưa vào `experience`; ngoại ngữ chỉ lấy khi CV ghi rõ; bỏ qua người tham chiếu; website không phải email; chứng chỉ và giải thưởng tách hai danh sách.
 - Kiểm tra bằng `LlmResumeResult.model_validate_json`. Sai thì thử lại một lần, gửi kèm lỗi kiểm tra (`temperature` 0 hỏi lại y hệt sẽ ra y hệt); vẫn sai: cảnh báo `LLM_INVALID_OUTPUT`, dùng kết quả từ điển.
 - Không kết nối được Ollama, hết thời gian hoặc chưa `pull` model (`LLM_MODEL_NOT_FOUND`): coi là **lỗi tạm thời** (tác vụ thử lại). Hết lượt thử thì lần cuối vẫn ghi kết quả từ điển với cảnh báo `LLM_UNAVAILABLE` thay vì `FAILED`.
 - `model_versions` của phần trích xuất: `model_name = LLM_MODEL`, `version = "prompt-v1"`. Đổi prompt hoặc schema thì tăng version.
 
 ### extract/merge.py
-- Kỹ năng LLM: bỏ mục dài quá 50 ký tự hoặc 5 từ (là câu, không phải tên kỹ năng) và mục không xuất hiện trong text CV sau khi chuẩn hoá (model bịa hoặc viết lại). Còn lại chuẩn hoá rồi tra `normalized_name`, sau đó `alias`. Không thấy thì vào `unmatchedSkills` (bỏ trùng).
+- Kỹ năng LLM: bỏ mục dài quá 50 ký tự hoặc 5 từ (là câu, không phải tên kỹ năng) và mục không xuất hiện trong text CV sau khi chuẩn hoá (model bịa hoặc viết lại). Còn lại chuẩn hoá rồi tra `normalized_name`, sau đó `alias`. Không thấy thì thử tách mục ghép theo `/`, ngoặc, dấu phẩy ("Git/GitHub", "Python (FastAPI)"): có ít nhất một phần trong từ điển thì dùng từng phần; không thì cả mục vào `unmatchedSkills` (bỏ trùng).
 - `confidence` từng kỹ năng: `BOTH` 0.95; chỉ `LLM` 0.8; chỉ `DICTIONARY` 0.75 nếu trong mục kỹ năng, 0.6 nếu ở chỗ khác.
 - `confidence` của cả bản trích xuất: 0.9 khi LLM đúng ngay lần đầu, 0.8 khi phải thử lại, 0.5 khi chỉ có từ điển; có `TRUNCATED` thì nhân 0.9.
 - `totalExperienceMonths` từ `experience`, bỏ khoảng có ngày không đọc được.
