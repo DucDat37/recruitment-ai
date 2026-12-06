@@ -24,7 +24,7 @@ Quy ước (giống recruitment-be):
 | D5 | Kho vector: Qdrant chạy bằng Docker | Đề xuất, chờ chốt |
 | D6 | Model embedding: `intfloat/multilingual-e5-base` (768 chiều, tối đa 512 token) | Đề xuất, chờ chốt |
 | D7 | Python tự đăng ký dòng `model_versions` của mình lúc khởi động | Đề xuất, chờ chốt |
-| D8 | Khung `extracted_data` v1 như mục "Khung dữ liệu" | Đề xuất, chờ chốt (thêm/bớt `gpa`, `certifications`, giải thưởng...) |
+| D8 | Khung `extracted_data` v1 như mục "Khung dữ liệu", có thêm `awards` (giải thưởng) | Đã chốt 06/12/2026 |
 | D9 | Máy có Python 3.10.8, 3.13.5, 3.14.2 và Python Launcher. Dùng **3.13** (thư viện ML hỗ trợ ổn định nhất): `py -3.13 -m venv .venv`. Quản lý gói bằng `requirements.txt` | Đề xuất |
 
 ## Kiến trúc
@@ -46,7 +46,7 @@ Một tiến trình, xử lý **một tác vụ một lúc** (LLM đã dùng h�
 ## Cài đặt trên máy (Windows)
 
 1. Python 3.13: `py -3.13 --version` (máy có nhiều bản, luôn tạo venv bằng `py -3.13`).
-2. Ollama từ ollama.com, rồi `ollama pull qwen3:8b` (hoặc `qwen3:4b`). Thử: `ollama run qwen3:8b`.
+2. Ollama từ ollama.com, rồi `ollama pull qwen3:4b` và `ollama pull qwen3:8b` (để so ở M2). Thử: `ollama run qwen3:4b`.
 3. Docker Desktop, chạy Qdrant bằng `docker compose up -d` (file `docker-compose.yml` trong repo).
 4. MySQL dùng chung với recruitment-be (`recruitment_db`), backend Java đã chạy migration.
 5. `py -3.13 -m venv .venv`, `.\.venv\Scripts\Activate.ps1`, `pip install -r requirements.txt`.
@@ -130,15 +130,15 @@ Thư viện: `pymysql`, `pydantic`, `pydantic-settings`, `python-dotenv`, `cloud
 ## Khung dữ liệu
 
 **LLM trả về** (`LlmResumeResult`, truyền `model_json_schema()` vào `format` của Ollama):
-`language`, `contact { fullName, email, phone, location }`, `headline`, `summary`, `education[] { school, degree, major, startYear, endYear, gpa }`, `experience[] { company, title, startDate, endDate, isCurrent, description }`, `projects[] { name, role, description, technologies[] }`, `certifications[] { name, issuer, year }`, `languages[] { name, level }`, `skills[]` (chuỗi đúng như trong CV).
+`language`, `contact { fullName, email, phone, location }`, `headline`, `summary`, `education[] { school, degree, major, startYear, endYear, gpa }`, `experience[] { company, title, startDate, endDate, isCurrent, description }`, `projects[] { name, role, description, technologies[] }`, `certifications[] { name, issuer, year }`, `awards[] { name, issuer, year }`, `languages[] { name, level }`, `skills[]` (chuỗi đúng như trong CV). Schema gửi cho Ollama đánh dấu mọi khoá là bắt buộc (cho phép `null`) để model nhỏ không bỏ sót mục; Pydantic vẫn nhận JSON thiếu khoá.
 
 **Lưu vào `resume_extractions.extracted_data`** (`ExtractedData`) = các trường trên, cộng:
 - `schemaVersion: 1`.
-- `contact.email`, `contact.phone`: ưu tiên kết quả regex.
-- `totalExperienceMonths`: tính bằng code, gộp các khoảng trùng nhau, `endDate = null` thì tính tới tháng hiện tại.
+- `contact.email`, `contact.phone`: ưu tiên kết quả regex. Số điện thoại chỉ nhận dạng Việt Nam (`0` hoặc `+84` rồi 9 đến 10 chữ số), lưu dạng chữ số bắt đầu bằng `0`.
+- `totalExperienceMonths`: tính bằng code, tính cả tháng bắt đầu lẫn tháng kết thúc, gộp các khoảng trùng nhau, `endDate = null` thì tính tới tháng hiện tại. Có kinh nghiệm nhưng không đọc được ngày nào thì `null`; không có kinh nghiệm thì `0`.
 - `skills[] { skillId, name, matchedText, confidence, source }` với `source` là `LLM`, `DICTIONARY` hoặc `BOTH`.
 - `unmatchedSkills[]`: kỹ năng LLM tìm được nhưng không có trong từ điển.
-- `warnings[]`: `LLM_UNAVAILABLE`, `LLM_INVALID_OUTPUT`, `LOW_TEXT`, `TRUNCATED`.
+- `warnings[]`: `LLM_UNAVAILABLE`, `LLM_INVALID_OUTPUT`, `LOW_TEXT` (dưới 300 ký tự không tính khoảng trắng), `TRUNCATED`.
 
 Ví dụ đầy đủ ở plan bên recruitment-be.
 
@@ -162,13 +162,13 @@ NFD, bỏ dấu kết hợp, `đ`/`Đ` → `d`, chữ thường, trim, gộp kho
 
 ### extract/llm.py và prompt
 - Gọi `ollama.Client(host=OLLAMA_URL).chat(model, messages, format=LlmResumeResult.model_json_schema(), think=False, options={temperature: 0, num_ctx: LLM_NUM_CTX})`, có timeout.
-- Prompt (`prompts/resume_v1.txt`, viết tiếng Anh, model tuân thủ tốt hơn): vai trò trích xuất CV; trả đúng schema; không bịa, thiếu thì `null` hoặc `[]`; ngày `YYYY-MM`, chỉ có năm thì `YYYY-01`; còn làm thì `endDate = null`, `isCurrent = true`; giữ nguyên ngôn ngữ gốc; `skills` chỉ gồm kỹ năng cụ thể (công nghệ, công cụ, kỹ năng mềm có tên rõ), không gồm câu mô tả.
-- Kiểm tra bằng `LlmResumeResult.model_validate_json`. Sai thì thử lại một lần; vẫn sai: cảnh báo `LLM_INVALID_OUTPUT`, dùng kết quả từ điển.
-- Không kết nối được Ollama hoặc hết thời gian: coi là **lỗi tạm thời** (tác vụ thử lại). Hết lượt thử thì lần cuối vẫn ghi kết quả từ điển với cảnh báo `LLM_UNAVAILABLE` thay vì `FAILED`.
+- Prompt (`prompts/resume_v1.txt`, viết tiếng Anh, model tuân thủ tốt hơn): vai trò trích xuất CV; trả đúng schema; không bịa, thiếu thì `null` hoặc `[]`; ngày `YYYY-MM`, chỉ có năm thì `YYYY-01`; còn làm thì `endDate = null`, `isCurrent = true`; giữ nguyên ngôn ngữ gốc; `skills` chỉ gồm kỹ năng cụ thể (công nghệ, công cụ, kỹ năng mềm có tên rõ), không gồm câu mô tả; mô tả dài rút còn tối đa 3 câu (chạy CPU, câu trả lời càng dài càng chậm); chứng chỉ và giải thưởng tách hai danh sách.
+- Kiểm tra bằng `LlmResumeResult.model_validate_json`. Sai thì thử lại một lần, gửi kèm lỗi kiểm tra (`temperature` 0 hỏi lại y hệt sẽ ra y hệt); vẫn sai: cảnh báo `LLM_INVALID_OUTPUT`, dùng kết quả từ điển.
+- Không kết nối được Ollama, hết thời gian hoặc chưa `pull` model (`LLM_MODEL_NOT_FOUND`): coi là **lỗi tạm thời** (tác vụ thử lại). Hết lượt thử thì lần cuối vẫn ghi kết quả từ điển với cảnh báo `LLM_UNAVAILABLE` thay vì `FAILED`.
 - `model_versions` của phần trích xuất: `model_name = LLM_MODEL`, `version = "prompt-v1"`. Đổi prompt hoặc schema thì tăng version.
 
 ### extract/merge.py
-- Kỹ năng LLM: chuẩn hoá rồi tra `normalized_name`, sau đó `alias`. Không thấy thì vào `unmatchedSkills` (bỏ trùng).
+- Kỹ năng LLM: bỏ mục dài quá 50 ký tự hoặc 5 từ (là câu, không phải tên kỹ năng) và mục không xuất hiện trong text CV sau khi chuẩn hoá (model bịa hoặc viết lại). Còn lại chuẩn hoá rồi tra `normalized_name`, sau đó `alias`. Không thấy thì vào `unmatchedSkills` (bỏ trùng).
 - `confidence` từng kỹ năng: `BOTH` 0.95; chỉ `LLM` 0.8; chỉ `DICTIONARY` 0.75 nếu trong mục kỹ năng, 0.6 nếu ở chỗ khác.
 - `confidence` của cả bản trích xuất: 0.9 khi LLM đúng ngay lần đầu, 0.8 khi phải thử lại, 0.5 khi chỉ có từ điển; có `TRUNCATED` thì nhân 0.9.
 - `totalExperienceMonths` từ `experience`, bỏ khoảng có ngày không đọc được.
@@ -223,5 +223,5 @@ Thứ tự M1 → M2 trước M3 để thử chất lượng trích xuất trên
 ## Câu hỏi còn mở
 
 1. Chốt model LLM sau khi chạy thử ở M2 (D4).
-2. Xác nhận D5 đến D9, nhất là các trường trong khung dữ liệu (D8).
+2. Xác nhận D5 đến D7 và D9.
 3. Repo GitHub cho recruitment-ai (tạo khi nào cần đẩy lên).

@@ -26,6 +26,7 @@ Model LLM và Qdrant:
 
 ```powershell
 ollama pull qwen3:4b
+ollama pull qwen3:8b        # chỉ cần khi so model ở M2
 docker compose up -d        # Qdrant, dashboard ở http://localhost:6333/dashboard
 ```
 
@@ -39,15 +40,19 @@ MySQL là bắt buộc; Ollama và Qdrant chưa chạy thì chỉ hiện cảnh 
 
 ## Thử trích xuất trên CV ở máy
 
-Đặt CV mẫu vào `samples/` rồi chạy (cần MySQL để đọc từ điển kỹ năng, không ghi gì vào DB):
+Đặt CV mẫu vào `samples/` rồi chạy. Cần MySQL để đọc từ điển kỹ năng (không ghi gì vào DB) và Ollama đang chạy:
 
 ```powershell
-python scripts\try_extract.py samples\cv1.pdf
 python scripts\try_extract.py samples\*.pdf samples\*.docx --output result.json
-python scripts\try_extract.py samples\cv1.docx --show-text --output result.json
+python scripts\try_extract.py samples\*.pdf --model qwen3:8b --output result-8b.json
+python scripts\try_extract.py samples\cv1.docx --no-llm --show-text --output result.json
 ```
 
-Kết quả là JSON: loại file, số ký tự, có bị cắt không, danh sách kỹ năng tìm thấy theo từ điển. Dùng `--output` thay cho `>` của PowerShell (`>` làm hỏng tiếng Việt), rồi mở `result.json` bằng VS Code.
+- Mặc định dùng model trong `LLM_MODEL`; `--model` để thử model khác mà không sửa `.env`.
+- `--no-llm`: chỉ dùng từ điển kỹ năng và regex, không gọi Ollama.
+- `--show-text`: kèm text đọc được từ file, để kiểm tra phần đọc PDF/DOCX.
+
+Mỗi CV có `extractedData` (đúng khung lưu vào `resume_extractions`), `confidence`, và `llm` gồm số lần gọi, số giây, số token sinh ra (để so tốc độ giữa các model). Chạy bằng CPU nên mỗi CV có thể mất một đến vài phút. Dùng `--output` thay cho `>` của PowerShell (`>` làm hỏng tiếng Việt), rồi mở file JSON bằng VS Code.
 
 ## Chạy test
 
