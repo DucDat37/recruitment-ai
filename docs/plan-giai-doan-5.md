@@ -21,8 +21,8 @@ Quy ước (giống recruitment-be):
 | D2 | Trích xuất bằng LLM chạy local qua **Ollama**, không tự train, không gọi API ngoài | Đã chốt 04/12/2026 |
 | D3 | Dữ liệu không rời máy nên **không che** email, số điện thoại trước khi gửi LLM | Đã chốt 04/12/2026 |
 | D4 | Model LLM: máy có 16 GB RAM, theo tên máy (MSI Modern 15 A5M) là chip đồ họa tích hợp, không GPU rời, nên chạy bằng CPU. Chốt **`qwen3:8b`** làm mặc định: lần chạy thử 07/12/2026 (timeout 600 giây) ra kết quả đủ trên cả 8 CV mẫu có chữ, mỗi CV khoảng 107 đến 212 giây (`qwen3:4b` khoảng 60 đến 115 giây). Trên CV không có mục kinh nghiệm, 8b không xếp đồ án vào `experience` như 4b. Cần nhanh thì vẫn chạy được 4b bằng `--model qwen3:4b` hoặc `LLM_MODEL` | Đã chốt 07/12/2026 |
-| D5 | Kho vector: Qdrant chạy bằng Docker | Đề xuất, chờ chốt |
-| D6 | Model embedding: `intfloat/multilingual-e5-base` (768 chiều, tối đa 512 token) | Đề xuất, chờ chốt |
+| D5 | Kho vector: Qdrant chạy bằng Docker (`docker compose up -d`, Docker Desktop đã cài) | Đã chốt 07/12/2026 |
+| D6 | Model embedding: `intfloat/multilingual-e5-base` (768 chiều, tối đa 512 token), chạy CPU; `model_versions`: `task = EMBEDDING`, `version = 1` | Đã chốt 07/12/2026 |
 | D7 | Python tự đăng ký dòng `model_versions` của mình lúc khởi động (khớp Q5 của hợp đồng). Dòng mới đặt `ACTIVE`; dòng đã có thì dùng nguyên, không đổi trạng thái dòng khác. M3 đăng ký dòng trích xuất (`LLM_MODEL` + `prompt-v1`), M4 thêm dòng embedding | Đã chốt 07/12/2026 |
 | D8 | Khung `extracted_data` v1 như mục "Khung dữ liệu", có thêm `awards` (giải thưởng) | Đã chốt 06/12/2026 |
 | D9 | Máy có Python 3.10.8, 3.13.5, 3.14.2 và Python Launcher. Dùng **3.13** (thư viện ML hỗ trợ ổn định nhất): `py -3.13 -m venv .venv`. Quản lý gói bằng `requirements.txt` | Đề xuất |
@@ -183,7 +183,7 @@ NFD, bỏ dấu kết hợp, `đ`/`Đ` → `d`, chữ thường, trim, gộp kho
 1. Đọc bản trích xuất mới nhất và `resume_skills` (kèm tên kỹ năng). Chưa có bản trích xuất: `PermanentError`.
 2. Chuỗi đầu vào: `"passage: Skills: " + tên kỹ năng (sắp theo skill_id, nối ", ") + "\n" + extracted_text`. `source_hash` = SHA-256 hex của chuỗi đó.
 3. Trùng `source_hash` với `resume_embeddings` hiện có: `SUCCEEDED`, không tính lại.
-4. Tính vector (`normalize_embeddings=True`). Qdrant: collection `resumes_mv{model_version_id}`, Cosine, tạo nếu chưa có; point id = UUID v5 của `resume:{resume_id}:{model_version_id}`; payload `resume_id`, `candidate_id`, `model_version_id`, `source_hash`.
+4. Tính vector (`normalize_embeddings=True`). Qdrant: collection `resumes_mv{model_version_id}`, Cosine, tạo nếu chưa có; point id = UUID v5 của `resume:{resume_id}:{model_version_id}` với namespace `uuid.NAMESPACE_URL` (giai đoạn 6 dùng cùng namespace cho tin tuyển dụng); payload `resume_id`, `candidate_id`, `model_version_id`, `source_hash`.
 5. Upsert `resume_embeddings` (`vector_ref` = point id), tác vụ `SUCCEEDED`.
 
 ### queue.py và main.py
@@ -222,5 +222,5 @@ Thứ tự M1 → M2 trước M3 để thử chất lượng trích xuất trên
 
 ## Câu hỏi còn mở
 
-1. Xác nhận D5, D6 và D9.
-2. Ghi model `qwen3:8b` (D4) vào hợp đồng bên recruitment-be (Q4 vẫn ghi "còn chốt").
+1. Xác nhận D9.
+2. Ghi vào hợp đồng bên recruitment-be: model `qwen3:8b` (D4; Q4 vẫn ghi "còn chốt") và namespace UUID v5 của point Qdrant (`NAMESPACE_URL`).

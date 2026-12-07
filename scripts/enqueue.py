@@ -3,7 +3,7 @@
     python scripts\\enqueue.py 12                  # PARSE_RESUME for resume 12
     python scripts\\enqueue.py 12 15 --task EMBED_RESUME
     python scripts\\enqueue.py --latest            # PARSE_RESUME for the newest resume that is not deleted
-    python scripts\\enqueue.py --status 12         # latest jobs and parse_status of resume 12
+    python scripts\\enqueue.py --status 12         # jobs, parse_status, extraction and embedding of resume 12
 
 Only ids and statuses are printed, never resume content.
 """
@@ -50,6 +50,16 @@ def show_status(cur, resume_id: int) -> None:
         print(
             f"  extraction by {row['model_name']} {row['version']} (model_versions.id {row['model_version_id']}): "
             f"confidence {row['confidence']}, {row['skills']} skills, {row['created_at']:%Y-%m-%d %H:%M:%S}"
+        )
+    cur.execute(
+        "SELECT e.model_version_id, m.model_name, e.vector_ref, e.created_at FROM resume_embeddings e "
+        "JOIN model_versions m ON m.id = e.model_version_id WHERE e.resume_id = %s ORDER BY e.created_at DESC",
+        (resume_id,),
+    )
+    for row in cur.fetchall():
+        print(
+            f"  embedding by {row['model_name']} in Qdrant collection resumes_mv{row['model_version_id']}, "
+            f"point {row['vector_ref']}, {row['created_at']:%Y-%m-%d %H:%M:%S}"
         )
 
 
