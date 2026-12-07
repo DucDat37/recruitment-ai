@@ -54,12 +54,32 @@ python scripts\try_extract.py samples\cv1.docx --no-llm --show-text --output res
 
 Mỗi CV có `extractedData` (đúng khung lưu vào `resume_extractions`), `confidence`, và `llm` gồm số lần gọi, số giây, số token sinh ra (để so tốc độ giữa các model). Chạy bằng CPU nên mỗi CV có thể mất một đến vài phút. Dùng `--output` thay cho `>` của PowerShell (`>` làm hỏng tiếng Việt), rồi mở file JSON bằng VS Code.
 
+## Chạy worker
+
+Cần MySQL, `CLOUDINARY_URL` trong `.env` (giống giá trị bên recruitment-be) và Ollama đang chạy:
+
+```powershell
+python -m app.main
+```
+
+Worker lấy tác vụ `PARSE_RESUME` trong `ai_processing_jobs`, tải CV từ Cloudinary, trích xuất rồi ghi `resume_extractions`, `resume_skills`, đặt `parse_status = DONE` và thêm tác vụ `EMBED_RESUME` (tác vụ này nằm chờ đến mốc M4). Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
+
+Chưa có phía Java tạo tác vụ thì thêm bằng tay (CV phải đã tải lên qua API của recruitment-be):
+
+```powershell
+python scripts\enqueue.py --latest          # PARSE_RESUME cho CV mới nhất
+python scripts\enqueue.py 12 15             # cho CV id 12 và 15
+python scripts\enqueue.py --status 12       # xem parse_status, các tác vụ và bản trích xuất của CV 12
+```
+
 ## Chạy test
 
 ```powershell
 pytest -m "not db"          # không cần MySQL
 pytest                      # gồm cả test cần MySQL
 ```
+
+Test cần MySQL (`tests/test_worker_db.py`) tự tạo user, CV và dòng `model_versions` riêng rồi xóa đi. Nếu đang có tác vụ AI `QUEUED` hoặc `RUNNING` thì các test này tự bỏ qua để không lấy mất tác vụ thật.
 
 ## Cấu trúc
 
