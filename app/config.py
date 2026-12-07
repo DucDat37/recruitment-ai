@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # Local LLM served by Ollama
     ollama_url: str = "http://localhost:11434"
-    llm_model: str = "qwen3:4b"
+    llm_model: str = "qwen3:8b"
     llm_num_ctx: int = Field(default=8192, gt=0)
     llm_timeout_seconds: float = Field(default=600, gt=0)
 

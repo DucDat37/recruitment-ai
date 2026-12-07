@@ -25,8 +25,8 @@ Nếu PowerShell chặn `Activate.ps1`, chạy một lần: `Set-ExecutionPolicy
 Model LLM và Qdrant:
 
 ```powershell
-ollama pull qwen3:4b
-ollama pull qwen3:8b        # chỉ cần khi so model ở M2
+ollama pull qwen3:8b        # model mặc định
+ollama pull qwen3:4b        # không bắt buộc, nhanh hơn nhưng kém chính xác hơn
 docker compose up -d        # Qdrant, dashboard ở http://localhost:6333/dashboard
 ```
 

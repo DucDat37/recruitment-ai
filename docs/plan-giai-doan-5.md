@@ -20,7 +20,7 @@ Quy ước (giống recruitment-be):
 | D1 | Python trong repo riêng, trao đổi với Java qua MySQL (`ai_processing_jobs` làm hàng đợi) | Đã chốt 04/12/2026 |
 | D2 | Trích xuất bằng LLM chạy local qua **Ollama**, không tự train, không gọi API ngoài | Đã chốt 04/12/2026 |
 | D3 | Dữ liệu không rời máy nên **không che** email, số điện thoại trước khi gửi LLM | Đã chốt 04/12/2026 |
-| D4 | Model LLM: máy có 16 GB RAM, theo tên máy (MSI Modern 15 A5M) là chip đồ họa tích hợp, không GPU rời, nên chạy bằng CPU. Mặc định `qwen3:4b` cho nhanh; ở M2 chạy thử cả `qwen3:8b` trên CV mẫu rồi chốt theo chất lượng và thời gian | Đề xuất, chốt ở M2 |
+| D4 | Model LLM: máy có 16 GB RAM, theo tên máy (MSI Modern 15 A5M) là chip đồ họa tích hợp, không GPU rời, nên chạy bằng CPU. Chốt **`qwen3:8b`** làm mặc định: lần chạy thử 07/12/2026 (timeout 600 giây) ra kết quả đủ trên cả 8 CV mẫu có chữ, mỗi CV khoảng 107 đến 212 giây (`qwen3:4b` khoảng 60 đến 115 giây). Trên CV không có mục kinh nghiệm, 8b không xếp đồ án vào `experience` như 4b. Cần nhanh thì vẫn chạy được 4b bằng `--model qwen3:4b` hoặc `LLM_MODEL` | Đã chốt 07/12/2026 |
 | D5 | Kho vector: Qdrant chạy bằng Docker | Đề xuất, chờ chốt |
 | D6 | Model embedding: `intfloat/multilingual-e5-base` (768 chiều, tối đa 512 token) | Đề xuất, chờ chốt |
 | D7 | Python tự đăng ký dòng `model_versions` của mình lúc khởi động | Đề xuất, chờ chốt |
@@ -46,7 +46,7 @@ Một tiến trình, xử lý **một tác vụ một lúc** (LLM đã dùng h�
 ## Cài đặt trên máy (Windows)
 
 1. Python 3.13: `py -3.13 --version` (máy có nhiều bản, luôn tạo venv bằng `py -3.13`).
-2. Ollama từ ollama.com, rồi `ollama pull qwen3:4b` và `ollama pull qwen3:8b` (để so ở M2). Thử: `ollama run qwen3:4b`.
+2. Ollama từ ollama.com, rồi `ollama pull qwen3:8b` (model mặc định, D4). `qwen3:4b` không bắt buộc, chỉ cần khi muốn chạy nhanh hơn. Thử: `ollama run qwen3:8b`.
 3. Docker Desktop, chạy Qdrant bằng `docker compose up -d` (file `docker-compose.yml` trong repo).
 4. MySQL dùng chung với recruitment-be (`recruitment_db`), backend Java đã chạy migration.
 5. `py -3.13 -m venv .venv`, `.\.venv\Scripts\Activate.ps1`, `pip install -r requirements.txt`.
@@ -59,7 +59,7 @@ Biến môi trường (`app/config.py`, đọc bằng `pydantic-settings`):
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | `localhost`, `3306`, `recruitment_db`, `root`, (bắt buộc) | Khi deploy dùng user MySQL riêng |
 | `CLOUDINARY_URL` | (bắt buộc) | Giống bên Java |
 | `OLLAMA_URL` | `http://localhost:11434` | |
-| `LLM_MODEL` | `qwen3:4b` | Chốt ở M2 |
+| `LLM_MODEL` | `qwen3:8b` | Chốt 07/12/2026 (D4) |
 | `LLM_NUM_CTX` | `8192` | |
 | `LLM_TIMEOUT_SECONDS` | `600` | CPU chậm thì tăng; `qwen3:8b` trên CV dài có lúc quá 300 giây |
 | `QDRANT_URL` | `http://localhost:6333` | |
@@ -222,6 +222,5 @@ Thứ tự M1 → M2 trước M3 để thử chất lượng trích xuất trên
 
 ## Câu hỏi còn mở
 
-1. Chốt model LLM sau khi chạy thử ở M2 (D4).
-2. Xác nhận D5 đến D7 và D9.
-3. Repo GitHub cho recruitment-ai (tạo khi nào cần đẩy lên).
+1. Xác nhận D5 đến D7 và D9.
+2. Repo GitHub cho recruitment-ai (tạo khi nào cần đẩy lên).
