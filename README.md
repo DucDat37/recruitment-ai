@@ -56,13 +56,20 @@ Mỗi CV có `extractedData` (đúng khung lưu vào `resume_extractions`), `con
 
 ## Chạy worker
 
-Cần MySQL, `CLOUDINARY_URL` trong `.env` (giống giá trị bên recruitment-be) và Ollama đang chạy:
+Cần MySQL, `CLOUDINARY_URL` trong `.env` (giống giá trị bên recruitment-be), Ollama và Qdrant đang chạy:
 
 ```powershell
+docker compose up -d        # Qdrant, chỉ cần chạy một lần (tự bật lại cùng Docker Desktop)
 python -m app.main
 ```
 
-Worker lấy tác vụ `PARSE_RESUME` trong `ai_processing_jobs`, tải CV từ Cloudinary, trích xuất rồi ghi `resume_extractions`, `resume_skills`, đặt `parse_status = DONE` và thêm tác vụ `EMBED_RESUME` (tác vụ này nằm chờ đến mốc M4). Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
+Lần đầu khởi động, worker tải model embedding `intfloat/multilingual-e5-base` (khoảng 1 GB) vào cache của Hugging Face, nên mất vài phút; các lần sau chỉ nạp từ cache.
+
+Worker lấy tác vụ trong `ai_processing_jobs`:
+- `PARSE_RESUME` (UC-20): tải CV từ Cloudinary, trích xuất rồi ghi `resume_extractions`, `resume_skills`, đặt `parse_status = DONE` và thêm tác vụ `EMBED_RESUME`.
+- `EMBED_RESUME` (UC-21): tính vector của CV, ghi vào Qdrant (collection `resumes_mv{model_version_id}`, xem ở http://localhost:6333/dashboard) và `resume_embeddings`. CV không đổi (cùng `source_hash`) thì không tính lại.
+
+Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
 
 Chưa có phía Java tạo tác vụ thì thêm bằng tay (CV phải đã tải lên qua API của recruitment-be):
 

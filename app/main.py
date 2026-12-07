@@ -3,7 +3,8 @@
 Run from the repository root with ``python -m app.main``. Ctrl+C finishes the current job and stops; a second
 Ctrl+C stops at once (the job is then requeued as stale after ``STALE_JOB_MINUTES``).
 
-Only ``PARSE_RESUME`` is handled for now; ``EMBED_RESUME`` jobs stay ``QUEUED`` until the embedding milestone.
+It handles ``PARSE_RESUME`` (UC-20) and ``EMBED_RESUME`` (UC-21). Start-up loads the embedding model, which
+the first time downloads it (about 1 GB), and registers both model rows in ``model_versions``.
 The log never contains resume content: only job ids, task types, resume ids, outcomes and timings.
 """
 
@@ -21,10 +22,14 @@ from pymysql.connections import Connection
 
 from app import model_registry, queue
 from app.config import Settings, get_settings
+from app.embed.model import MODEL_VERSION as EMBEDDING_VERSION
+from app.embed.model import Embedder
+from app.embed.vector_store import VectorStore
 from app.db import connect
 from app.errors import PermanentError, TransientError
 from app.extract.llm import PROMPT_VERSION, LlmExtractor
 from app.storage import ResumeStorage, StorageNotConfiguredError
+from app.tasks.embed_resume import EmbedResumeTask
 from app.tasks.parse_resume import ParseResumeTask
 
 log = logging.getLogger("worker")
@@ -143,6 +148,15 @@ def check_ollama(settings: Settings) -> None:
         log.warning("Model %s is not pulled; run: ollama pull %s", settings.llm_model, settings.llm_model)
 
 
+def check_qdrant(settings: Settings) -> None:
+    """Warns when Qdrant is down; EMBED_RESUME jobs are retried until it is started."""
+    try:
+        requests.get(settings.qdrant_url.rstrip("/") + "/", timeout=5).raise_for_status()
+    except requests.RequestException as ex:
+        log.warning("Qdrant at %s is not reachable (%s); start it with: docker compose up -d",
+                    settings.qdrant_url, ex.__class__.__name__)
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Ollama request adds nothing
@@ -166,8 +180,23 @@ def main() -> int:
                  model_version_id)
         check_ollama(settings)
 
+        log.info("Loading embedding model %s (the first start downloads about 1 GB)", settings.embedding_model)
+        try:
+            embedder = Embedder(settings.embedding_model)
+        except Exception as ex:  # noqa: BLE001 - download or load problems of any kind
+            log.error("Cannot load embedding model %s (%s: %s)", settings.embedding_model,
+                      ex.__class__.__name__, ex)
+            return 1
+        embedding_version_id = model_registry.ensure(
+            conn, model_registry.TASK_EMBEDDING, settings.embedding_model, EMBEDDING_VERSION, embedder.dimensions
+        )
+        log.info("Embedding model %s (%s dimensions) is model_versions.id %s", settings.embedding_model,
+                 embedder.dimensions, embedding_version_id)
+        check_qdrant(settings)
+
         parse = ParseResumeTask(storage, LlmExtractor(settings), model_version_id, settings.max_text_chars)
-        worker = Worker(settings, {queue.PARSE_RESUME: parse.run})
+        embed = EmbedResumeTask(embedder, VectorStore(settings.qdrant_url), embedding_version_id)
+        worker = Worker(settings, {queue.PARSE_RESUME: parse.run, queue.EMBED_RESUME: embed.run})
 
         def on_interrupt(signum, frame):  # noqa: ARG001 - signal handler signature
             if worker.stopping:

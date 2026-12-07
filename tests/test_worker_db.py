@@ -11,7 +11,10 @@ import pytest
 
 from app import model_registry, queue
 from app.db import connect, transaction
+from app.embed.vector_store import VectorStore
+from app.tasks.embed_resume import EmbedResumeTask
 from app.tasks.parse_resume import ParseResumeTask
+from tests.test_embed_resume import FakeEmbedder
 from tests.test_parse_resume import FakeExtractor, FakeStorage, llm_outcome, resume_docx
 
 pytestmark = pytest.mark.db
@@ -60,19 +63,30 @@ def resume_id(conn):
 TEST_MODEL_NAME = "pytest-model"
 
 
+def delete_test_models(conn):
+    """Removes the test model rows and what refers to them, including rows left by an interrupted run."""
+    with transaction(conn) as cur:
+        for table in ("resume_extractions", "resume_embeddings"):
+            cur.execute(
+                f"DELETE FROM {table} WHERE model_version_id IN "
+                "(SELECT id FROM model_versions WHERE model_name = %s)",
+                (TEST_MODEL_NAME,),
+            )
+        cur.execute("DELETE FROM model_versions WHERE model_name = %s", (TEST_MODEL_NAME,))
+
+
 @pytest.fixture
 def model_version_id(conn):
     version = f"pytest-{uuid.uuid4().hex[:12]}"
-    model_id = model_registry.ensure(conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version)
-    yield model_id
-    # Also removes rows left by an earlier run that stopped half-way.
-    with transaction(conn) as cur:
-        cur.execute(
-            "DELETE FROM resume_extractions WHERE model_version_id IN "
-            "(SELECT id FROM model_versions WHERE model_name = %s)",
-            (TEST_MODEL_NAME,),
-        )
-        cur.execute("DELETE FROM model_versions WHERE model_name = %s", (TEST_MODEL_NAME,))
+    yield model_registry.ensure(conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version)
+    delete_test_models(conn)
+
+
+@pytest.fixture
+def embedding_version_id(conn):
+    version = f"pytest-{uuid.uuid4().hex[:12]}"
+    yield model_registry.ensure(conn, model_registry.TASK_EMBEDDING, TEST_MODEL_NAME, version, 3)
+    delete_test_models(conn)
 
 
 def enqueue(conn, resume_id):
@@ -168,3 +182,27 @@ def test_stale_running_job_is_requeued(conn, resume_id):
         cur.execute("UPDATE ai_processing_jobs SET started_at = NOW(6) - INTERVAL 20 MINUTE WHERE id = %s", (job_id,))
     assert queue.requeue_stale(conn, 15, (queue.PARSE_RESUME,)) == [job_id]
     assert row(conn, "SELECT status FROM ai_processing_jobs WHERE id = %s", (job_id,))["status"] == "QUEUED"
+
+
+def test_embed_resume_end_to_end(conn, resume_id, model_version_id, embedding_version_id):
+    from qdrant_client import QdrantClient
+
+    enqueue(conn, resume_id)
+    parse = ParseResumeTask(FakeStorage(resume_docx()), FakeExtractor(llm_outcome()), model_version_id, 15000)
+    parse.run(conn, queue.claim(conn, (queue.PARSE_RESUME,)))
+
+    embed = EmbedResumeTask(FakeEmbedder(), VectorStore(client=QdrantClient(":memory:")), embedding_version_id)
+    job = queue.claim(conn, (queue.EMBED_RESUME,))
+    assert job is not None and job.resume_id == resume_id
+    assert embed.run(conn, job).startswith("DONE")
+    stored = row(
+        conn,
+        "SELECT vector_ref, source_hash FROM resume_embeddings WHERE resume_id = %s AND model_version_id = %s",
+        (resume_id, embedding_version_id),
+    )
+    assert len(stored["vector_ref"]) == 36 and len(stored["source_hash"]) == 64
+    assert row(conn, "SELECT status FROM ai_processing_jobs WHERE id = %s", (job.id,))["status"] == "SUCCEEDED"
+
+    with transaction(conn) as cur:
+        queue.enqueue(cur, queue.EMBED_RESUME, resume_id)
+    assert embed.run(conn, queue.claim(conn, (queue.EMBED_RESUME,))) == "unchanged, not recomputed"
