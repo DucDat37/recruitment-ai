@@ -1,0 +1,191 @@
+"""The worker: claims AI jobs from MySQL and runs them one at a time.
+
+Run from the repository root with ``python -m app.main``. Ctrl+C finishes the current job and stops; a second
+Ctrl+C stops at once (the job is then requeued as stale after ``STALE_JOB_MINUTES``).
+
+Only ``PARSE_RESUME`` is handled for now; ``EMBED_RESUME`` jobs stay ``QUEUED`` until the embedding milestone.
+The log never contains resume content: only job ids, task types, resume ids, outcomes and timings.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import sys
+import time
+from typing import Callable, Dict, Optional
+
+import pymysql
+import requests
+from pymysql.connections import Connection
+
+from app import model_registry, queue
+from app.config import Settings, get_settings
+from app.db import connect
+from app.errors import PermanentError, TransientError
+from app.extract.llm import PROMPT_VERSION, LlmExtractor
+from app.storage import ResumeStorage, StorageNotConfiguredError
+from app.tasks.parse_resume import ParseResumeTask
+
+log = logging.getLogger("worker")
+
+Handler = Callable[[Connection, queue.Job], str]
+
+DB_RETRY_SECONDS = 10
+
+
+class Worker:
+    def __init__(self, settings: Settings, handlers: Dict[str, Handler]) -> None:
+        self._settings = settings
+        self._handlers = handlers
+        self._task_types = tuple(handlers)
+        self._conn: Optional[Connection] = None
+        self._stopping = False
+
+    def request_stop(self) -> None:
+        self._stopping = True
+
+    @property
+    def stopping(self) -> bool:
+        return self._stopping
+
+    def run(self, conn: Connection) -> None:
+        self._conn = conn
+        log.info("Started for %s jobs (Ctrl+C to stop)", ", ".join(self._task_types))
+        idle_logged = False
+        try:
+            while not self._stopping:
+                try:
+                    self._ensure_connection()
+                    for job_id in queue.requeue_stale(self._conn, self._settings.stale_job_minutes, self._task_types):
+                        log.warning("Job %s was RUNNING for too long and was requeued or failed", job_id)
+                    job = queue.claim(self._conn, self._task_types)
+                except pymysql.MySQLError as ex:
+                    log.warning("MySQL error (%s), trying again in %s s", ex.__class__.__name__, DB_RETRY_SECONDS)
+                    self._sleep(DB_RETRY_SECONDS)
+                    continue
+                if job is None:
+                    if not idle_logged:
+                        log.info("No job in the queue; waiting (Ctrl+C to stop)")
+                        idle_logged = True
+                    self._sleep(self._settings.poll_interval_seconds)
+                    continue
+                idle_logged = False
+                self.process(job)
+        finally:
+            if self._conn is not conn:
+                _close_quietly(self._conn)
+        log.info("Stopped")
+
+    def _ensure_connection(self) -> None:
+        """Replaces the connection when MySQL dropped it (restart, idle timeout)."""
+        try:
+            self._conn.ping(reconnect=False)
+        except pymysql.MySQLError:
+            _close_quietly(self._conn)
+            self._conn = connect(self._settings)
+            log.info("Reconnected to MySQL")
+
+    def process(self, job: queue.Job) -> None:
+        started = time.perf_counter()
+        label = f"Job {job.id} {job.task_type} resume {job.resume_id} (attempt {job.attempts}/{job.max_attempts})"
+        try:
+            summary = self._handlers[job.task_type](self._conn, job)
+        except queue.JobLostError:
+            log.warning("%s: no longer RUNNING for this worker, result dropped", label)
+            return
+        except PermanentError as ex:
+            self._fail(job, label, str(ex), permanent=True, started=started)
+            return
+        except TransientError as ex:
+            self._fail(job, label, str(ex), permanent=False, started=started)
+            return
+        except Exception as ex:  # noqa: BLE001 - any other error is retried like a transient one
+            log.exception("%s: unexpected error", label)
+            self._fail(job, label, f"UNEXPECTED: {ex.__class__.__name__}", permanent=False, started=started)
+            return
+        log.info("%s: %s in %.1f s", label, summary, time.perf_counter() - started)
+
+    def _fail(self, job: queue.Job, label: str, message: str, permanent: bool, started: float) -> None:
+        try:
+            status = queue.fail(self._conn, job, message, permanent)
+        except pymysql.MySQLError as ex:
+            log.error("%s: %s, and recording the failure failed (%s)", label, message, ex.__class__.__name__)
+            return
+        log.warning("%s: %s -> %s in %.1f s", label, message, status, time.perf_counter() - started)
+
+    def _sleep(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while not self._stopping and time.monotonic() < end:
+            time.sleep(min(0.2, max(0.0, end - time.monotonic())))
+
+
+def _close_quietly(conn: Optional[Connection]) -> None:
+    if conn is None:
+        return
+    try:
+        conn.close()
+    except pymysql.MySQLError:
+        pass
+
+
+def check_ollama(settings: Settings) -> None:
+    """Warns when Ollama is down or the model is not pulled; jobs are retried until it is fixed."""
+    try:
+        response = requests.get(settings.ollama_url.rstrip("/") + "/api/tags", timeout=5)
+        response.raise_for_status()
+        names = {item.get("name") for item in response.json().get("models", [])}
+    except (requests.RequestException, ValueError) as ex:
+        log.warning("Ollama at %s is not reachable (%s); start it with: ollama serve",
+                    settings.ollama_url, ex.__class__.__name__)
+        return
+    if settings.llm_model not in names:
+        log.warning("Model %s is not pulled; run: ollama pull %s", settings.llm_model, settings.llm_model)
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Ollama request adds nothing
+    settings = get_settings()
+    try:
+        storage = ResumeStorage(settings)
+    except StorageNotConfiguredError:
+        log.error("CLOUDINARY_URL is not set in .env; the worker cannot download resumes")
+        return 1
+    try:
+        conn = connect(settings)
+    except pymysql.MySQLError as ex:
+        log.error("Cannot connect to MySQL %s:%s/%s (%s)", settings.db_host, settings.db_port, settings.db_name, ex)
+        return 1
+
+    try:
+        model_version_id = model_registry.ensure(
+            conn, model_registry.TASK_EXTRACTION, settings.llm_model, PROMPT_VERSION
+        )
+        log.info("Extraction model %s %s is model_versions.id %s", settings.llm_model, PROMPT_VERSION,
+                 model_version_id)
+        check_ollama(settings)
+
+        parse = ParseResumeTask(storage, LlmExtractor(settings), model_version_id, settings.max_text_chars)
+        worker = Worker(settings, {queue.PARSE_RESUME: parse.run})
+
+        def on_interrupt(signum, frame):  # noqa: ARG001 - signal handler signature
+            if worker.stopping:
+                raise KeyboardInterrupt
+            worker.request_stop()
+            log.info("Stopping after the current job; press Ctrl+C again to quit now")
+
+        signal.signal(signal.SIGINT, on_interrupt)
+        worker.run(conn)
+    except model_registry.ModelRegistryError as ex:
+        log.error("%s", ex)
+        return 1
+    except KeyboardInterrupt:
+        log.warning("Stopped during a job; it is requeued after %s minutes", settings.stale_job_minutes)
+    finally:
+        _close_quietly(conn)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
