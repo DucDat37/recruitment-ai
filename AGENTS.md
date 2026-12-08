@@ -2,7 +2,7 @@
 
 `recruitment-ai` is the Python worker that analyses resumes for the `recruitment-be` Spring Boot backend
 (graduation project). It extracts information and skills from uploaded resumes with a local LLM (Ollama) and
-a skill dictionary, and stores resume embeddings in Qdrant.
+a skill dictionary, and stores resume and job posting embeddings in Qdrant.
 
 ## 1. How it talks to the backend
 
