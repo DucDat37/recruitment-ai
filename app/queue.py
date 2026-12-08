@@ -17,7 +17,10 @@ from app.db import transaction
 
 PARSE_RESUME = "PARSE_RESUME"
 EMBED_RESUME = "EMBED_RESUME"
-TASK_TYPES = (PARSE_RESUME, EMBED_RESUME)
+EMBED_JOB = "EMBED_JOB"
+TASK_TYPES = (PARSE_RESUME, EMBED_RESUME, EMBED_JOB)
+RESUME_TASKS = (PARSE_RESUME, EMBED_RESUME)
+"""Task types whose target is ``resume_id``; ``EMBED_JOB`` targets ``job_id`` (a job posting)."""
 
 STATUS_QUEUED = "QUEUED"
 STATUS_RUNNING = "RUNNING"
@@ -35,6 +38,8 @@ class Job:
     attempts: int
     """Attempts made so far, this one included (claiming adds one)."""
     max_attempts: int
+    job_id: Optional[int] = None
+    """The job posting of an ``EMBED_JOB`` (``ai_processing_jobs.job_id``); None for resume tasks."""
 
     @property
     def is_last_attempt(self) -> bool:
@@ -57,7 +62,7 @@ def claim(conn: Connection, task_types: Sequence[str] = TASK_TYPES) -> Optional[
     placeholders = ", ".join(["%s"] * len(task_types))
     with transaction(conn) as cur:
         cur.execute(
-            "SELECT id, task_type, resume_id, attempts, max_attempts FROM ai_processing_jobs "
+            "SELECT id, task_type, resume_id, job_id, attempts, max_attempts FROM ai_processing_jobs "
             f"WHERE status = %s AND task_type IN ({placeholders}) AND attempts < max_attempts "
             "ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
             (STATUS_QUEUED, *task_types),
@@ -81,6 +86,7 @@ def claim(conn: Connection, task_types: Sequence[str] = TASK_TYPES) -> Optional[
         resume_id=row["resume_id"],
         attempts=row["attempts"] + 1,
         max_attempts=row["max_attempts"],
+        job_id=row.get("job_id"),
     )
 
 
@@ -132,16 +138,30 @@ def requeue_stale(conn: Connection, minutes: int, task_types: Sequence[str] = TA
     return changed
 
 
-def enqueue(cur, task_type: str, resume_id: int) -> str:
-    """Adds a ``QUEUED`` job inside the caller's transaction and returns its id."""
+def enqueue(cur, task_type: str, resume_id: Optional[int] = None, job_id: Optional[int] = None) -> str:
+    """Adds a ``QUEUED`` job inside the caller's transaction and returns its id.
+
+    Resume tasks need ``resume_id``; ``EMBED_JOB`` needs ``job_id`` (the job posting), as the table's CHECK
+    constraint requires.
+    """
     if task_type not in TASK_TYPES:
         raise ValueError(f"unsupported task type {task_type}")
-    job_id = str(uuid.uuid4())
-    cur.execute(
-        "INSERT INTO ai_processing_jobs (id, resume_id, task_type, status) VALUES (%s, %s, %s, %s)",
-        (job_id, resume_id, task_type, STATUS_QUEUED),
-    )
-    return job_id
+    queue_id = str(uuid.uuid4())
+    if task_type == EMBED_JOB:
+        if job_id is None:
+            raise ValueError("EMBED_JOB needs a job_id")
+        cur.execute(
+            "INSERT INTO ai_processing_jobs (id, job_id, task_type, status) VALUES (%s, %s, %s, %s)",
+            (queue_id, job_id, task_type, STATUS_QUEUED),
+        )
+    else:
+        if resume_id is None:
+            raise ValueError(f"{task_type} needs a resume_id")
+        cur.execute(
+            "INSERT INTO ai_processing_jobs (id, resume_id, task_type, status) VALUES (%s, %s, %s, %s)",
+            (queue_id, resume_id, task_type, STATUS_QUEUED),
+        )
+    return queue_id
 
 
 def _finish_with_error(cur, job_id: str, task_type: str, resume_id, status: str, message: str) -> None:

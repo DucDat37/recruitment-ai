@@ -5,8 +5,9 @@ Service Python phân tích CV cho backend [recruitment-be](../recruitment-be) (�
 - Đọc CV (PDF, DOCX) đã tải lên Cloudinary.
 - Trích thông tin và kỹ năng bằng LLM chạy local (Ollama) kết hợp từ điển kỹ năng trong MySQL (UC-20).
 - Tạo embedding cho CV và lưu vào Qdrant (UC-21).
+- Tạo embedding cho tin tuyển dụng đã đăng (UC-26, giai đoạn 6).
 
-Service không mở cổng HTTP. Nó là một worker lấy tác vụ từ bảng `ai_processing_jobs` trong MySQL dùng chung với backend. Chi tiết: [docs/plan-giai-doan-5.md](docs/plan-giai-doan-5.md).
+Service không mở cổng HTTP. Nó là một worker lấy tác vụ từ bảng `ai_processing_jobs` trong MySQL dùng chung với backend. Chi tiết: [docs/plan-giai-doan-5.md](docs/plan-giai-doan-5.md), [docs/plan-giai-doan-6.md](docs/plan-giai-doan-6.md).
 
 ## Cài đặt (Windows, PowerShell)
 
@@ -68,6 +69,7 @@ Lần đầu khởi động, worker tải model embedding `intfloat/multilingual
 Worker lấy tác vụ trong `ai_processing_jobs`:
 - `PARSE_RESUME` (UC-20): tải CV từ Cloudinary, trích xuất rồi ghi `resume_extractions`, `resume_skills`, đặt `parse_status = DONE` và thêm tác vụ `EMBED_RESUME`.
 - `EMBED_RESUME` (UC-21): tính vector của CV, ghi vào Qdrant (collection `resumes_mv{model_version_id}`, xem ở http://localhost:6333/dashboard) và `resume_embeddings`. CV không đổi (cùng `source_hash`) thì không tính lại.
+- `EMBED_JOB` (UC-26): recruitment-be thêm khi nhà tuyển dụng đăng tin. Worker tính vector của tin (tiền tố `query: `, khác CV), ghi vào Qdrant (collection `jobs_mv{model_version_id}`) và `job_embeddings`. Tin không còn đăng lúc xử lý thì bỏ qua; tin không đổi thì không tính lại.
 
 Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
 
@@ -77,6 +79,8 @@ Chưa có phía Java tạo tác vụ thì thêm bằng tay (CV phải đã tải
 python scripts\enqueue.py --latest          # PARSE_RESUME cho CV mới nhất
 python scripts\enqueue.py 12 15             # cho CV id 12 và 15
 python scripts\enqueue.py --status 12       # xem parse_status, các tác vụ và bản trích xuất của CV 12
+python scripts\enqueue.py 40 --task EMBED_JOB            # EMBED_JOB cho tin tuyển dụng 40
+python scripts\enqueue.py 40 --task EMBED_JOB --status   # trạng thái tin 40, các tác vụ và vector của nó
 ```
 
 ## Chạy test
@@ -93,7 +97,7 @@ Test cần MySQL (`tests/test_worker_db.py`) tự tạo user, CV và dòng `mode
 | Thư mục | Nội dung |
 |---|---|
 | `app/` | Code của worker |
-| `scripts/` | Script chạy tay: kiểm tra kết nối, thử trích xuất, thêm tác vụ |
+| `scripts/` | Script chạy tay: kiểm tra kết nối, thử trích xuất, thêm tác vụ, so tiền tố e5 cho tin (`try_job_prefix.py`) |
 | `tests/` | Test pytest |
 | `samples/` | CV mẫu để thử (không commit) |
 | `docs/` | Plan và tài liệu |

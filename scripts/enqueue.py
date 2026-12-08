@@ -4,8 +4,11 @@
     python scripts\\enqueue.py 12 15 --task EMBED_RESUME
     python scripts\\enqueue.py --latest            # PARSE_RESUME for the newest resume that is not deleted
     python scripts\\enqueue.py --status 12         # jobs, parse_status, extraction and embedding of resume 12
+    python scripts\\enqueue.py 40 --task EMBED_JOB             # EMBED_JOB for job posting 40
+    python scripts\\enqueue.py 40 --task EMBED_JOB --status    # status, queue entries and embedding of job 40
 
-Only ids and statuses are printed, never resume content.
+With ``--task EMBED_JOB`` the ids are job posting ids (``jobs.id``), otherwise resume ids.
+Only ids and statuses are printed, never resume or job content.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.db import connect, transaction  # noqa: E402
-from app.queue import PARSE_RESUME, TASK_TYPES, enqueue  # noqa: E402
+from app.queue import EMBED_JOB, PARSE_RESUME, TASK_TYPES, enqueue  # noqa: E402
 
 
 def show_status(cur, resume_id: int) -> None:
@@ -63,18 +66,76 @@ def show_status(cur, resume_id: int) -> None:
         )
 
 
+def show_job_status(cur, job_id: int) -> None:
+    cur.execute(
+        "SELECT status, expires_at, (status = 'PUBLISHED' AND expires_at > NOW(6)) AS published "
+        "FROM jobs WHERE id = %s",
+        (job_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        print(f"Job posting {job_id} does not exist")
+        return
+    shown = "shown" if row["published"] else "not shown"
+    print(f"Job posting {job_id}: status {row['status']}, expires_at {row['expires_at']} ({shown})")
+    cur.execute(
+        "SELECT id, task_type, status, attempts, max_attempts, error_message, created_at, completed_at "
+        "FROM ai_processing_jobs WHERE job_id = %s ORDER BY created_at DESC LIMIT 10",
+        (job_id,),
+    )
+    for entry in cur.fetchall():
+        print(
+            f"  {entry['created_at']:%Y-%m-%d %H:%M:%S} {entry['task_type']:<12} {entry['status']:<9} "
+            f"attempts {entry['attempts']}/{entry['max_attempts']}  {entry['id']}"
+            + (f"  {entry['error_message']}" if entry["error_message"] else "")
+        )
+    cur.execute(
+        "SELECT e.model_version_id, m.model_name, e.vector_ref, e.source_hash, e.created_at FROM job_embeddings e "
+        "JOIN model_versions m ON m.id = e.model_version_id WHERE e.job_id = %s ORDER BY e.created_at DESC",
+        (job_id,),
+    )
+    for row in cur.fetchall():
+        print(
+            f"  embedding by {row['model_name']} in Qdrant collection jobs_mv{row['model_version_id']}, "
+            f"point {row['vector_ref']}, source_hash {row['source_hash'][:12]}..., "
+            f"{row['created_at']:%Y-%m-%d %H:%M:%S}"
+        )
+
+
+def enqueue_jobs(cur, job_ids) -> None:
+    for job_id in job_ids:
+        cur.execute("SELECT status FROM jobs WHERE id = %s", (job_id,))
+        row = cur.fetchone()
+        if row is None:
+            print(f"Job posting {job_id} does not exist, skipped", file=sys.stderr)
+            continue
+        queue_id = enqueue(cur, EMBED_JOB, job_id=job_id)
+        note = "" if row["status"] == "PUBLISHED" else f" (the job is {row['status']}: the worker will skip it)"
+        print(f"Queued {EMBED_JOB} {queue_id} for job posting {job_id}{note}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("resume_ids", nargs="*", type=int, help="ids of rows in resumes")
+    parser.add_argument("ids", nargs="*", type=int, help="resume ids, or job posting ids with --task EMBED_JOB")
     parser.add_argument("--task", default=PARSE_RESUME, choices=TASK_TYPES)
     parser.add_argument("--latest", action="store_true", help="use the newest resume that is not deleted")
-    parser.add_argument("--status", action="store_true", help="only show jobs and parse_status")
+    parser.add_argument("--status", action="store_true", help="only show the queue entries and results")
     args = parser.parse_args()
 
     conn = connect()
     try:
         with transaction(conn) as cur:
-            resume_ids = list(args.resume_ids)
+            if args.task == EMBED_JOB:
+                if args.latest or not args.ids:
+                    parser.error("give job posting ids with --task EMBED_JOB (--latest is for resumes)")
+                if args.status:
+                    for job_id in args.ids:
+                        show_job_status(cur, job_id)
+                else:
+                    enqueue_jobs(cur, args.ids)
+                return 0
+
+            resume_ids = list(args.ids)
             if args.latest:
                 cur.execute("SELECT id FROM resumes WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 1")
                 row = cur.fetchone()
@@ -96,9 +157,9 @@ def main() -> int:
                 if resume is None:
                     print(f"Resume {resume_id} does not exist, skipped", file=sys.stderr)
                     continue
-                job_id = enqueue(cur, args.task, resume_id)
+                queue_id = enqueue(cur, args.task, resume_id)
                 note = " (the resume is deleted: the worker will skip it)" if resume["deleted_at"] else ""
-                print(f"Queued {args.task} {job_id} for resume {resume_id}{note}")
+                print(f"Queued {args.task} {queue_id} for resume {resume_id}{note}")
     finally:
         conn.close()
     return 0
