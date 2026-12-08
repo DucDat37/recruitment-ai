@@ -227,6 +227,23 @@ def find_phone(text: str) -> Optional[str]:
     return "0" + re.sub(r"\D", "", match.group(2))
 
 
+def normalize_llm_phone(value: str) -> Optional[str]:
+    """A phone number returned by the LLM, in the stored form, or None when it does not look like one.
+
+    A Vietnamese number becomes digits starting with 0, like ``find_phone``. Any other value with 8 to 15
+    digits keeps only its digits and a leading ``+`` (``123-456-7890`` -> ``1234567890``), so every stored
+    phone has the same shape.
+    """
+    value = value.strip()
+    vietnamese = _PHONE.fullmatch(value)
+    if vietnamese is not None:
+        return "0" + re.sub(r"\D", "", vietnamese.group(2))
+    digits = re.sub(r"\D", "", value)
+    if not _MIN_PHONE_DIGITS <= len(digits) <= _MAX_PHONE_DIGITS:
+        return None
+    return ("+" if value.startswith("+") else "") + digits
+
+
 def _contact_with_regex(contact: Contact, text: str) -> Contact:
     """Email and phone found in the text win; otherwise the LLM values are kept only if they look valid
     (a small model sometimes returns the website as the email)."""
@@ -235,9 +252,7 @@ def _contact_with_regex(contact: Contact, text: str) -> Contact:
         email = contact.email.strip()
     phone = find_phone(text)
     if phone is None and contact.phone:
-        digits = len(re.sub(r"\D", "", contact.phone))
-        if _MIN_PHONE_DIGITS <= digits <= _MAX_PHONE_DIGITS:
-            phone = contact.phone.strip()
+        phone = normalize_llm_phone(contact.phone)
     return contact.model_copy(update={"email": email, "phone": phone})
 
 

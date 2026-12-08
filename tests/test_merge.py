@@ -7,6 +7,7 @@ from app.extract.llm import WARNING_INVALID_OUTPUT, LlmOutcome
 from app.extract.merge import (
     find_email,
     find_phone,
+    normalize_llm_phone,
     merge,
     parse_month,
     tidy_experience,
@@ -223,7 +224,28 @@ def test_llm_email_kept_only_when_valid(dictionary, llm_email, expected):
     data = merge(text, False, [], dictionary, llm, TODAY).data
 
     assert data.contact.email == expected
-    assert data.contact.phone == "+1 234 567 890"
+    assert data.contact.phone == "+1234567890"
+
+
+@pytest.mark.parametrize(
+    "llm_phone, expected",
+    [
+        ("123-456-7890", "1234567890"),
+        ("+1 (234) 567-890", "+1234567890"),
+        ("+84 912 345 678", "0912345678"),
+        ("(+84) 912-345-678", "0912345678"),
+        ("0912.345.678", "0912345678"),
+        ("12345", None),
+        ("+1234567890123456", None),
+    ],
+)
+def test_normalize_llm_phone(llm_phone, expected):
+    assert normalize_llm_phone(llm_phone) == expected
+
+
+def test_llm_phone_is_stored_as_digits_when_the_text_has_no_vietnamese_number(dictionary):
+    llm = outcome(contact=Contact(phone="123-456-7890"))
+    assert merge("x " * 200, False, [], dictionary, llm, TODAY).data.contact.phone == "1234567890"
 
 
 def test_llm_phone_without_enough_digits_is_dropped(dictionary):
