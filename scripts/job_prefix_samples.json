@@ -1,0 +1,53 @@
+{
+  "_comment": "Made-up job postings for scripts/try_job_prefix.py. Edit relevantResumes to list the resumes that fit each job (run the script with --describe first). Skills are listed in the order the worker will use (skill id order).",
+  "jobs": [
+    {
+      "key": "java-backend",
+      "title": "Lập trình viên Java Backend (Spring Boot)",
+      "skills": ["Java", "Spring Boot", "MySQL", "Git", "Docker"],
+      "requirements": "Tốt nghiệp Cao đẳng/Đại học chuyên ngành Công nghệ thông tin hoặc tương đương.\nCó ít nhất 1 năm kinh nghiệm lập trình Java, nắm vững OOP và các design pattern cơ bản.\nĐã làm việc với Spring Boot, Spring Data JPA, xây dựng RESTful API.\nThành thạo SQL, thiết kế cơ sở dữ liệu MySQL, tối ưu truy vấn.\nBiết dùng Git, Docker là một lợi thế; có hiểu biết về Redis, Kafka càng tốt.",
+      "description": "Tham gia phát triển hệ thống backend cho nền tảng thương mại điện tử với hàng triệu người dùng.\nThiết kế và xây dựng API cho ứng dụng web và mobile.\nViết unit test, tham gia review code cùng nhóm.\nPhối hợp với đội front-end và tester để triển khai tính năng mới, sửa lỗi và tối ưu hiệu năng hệ thống.",
+      "relevantResumes": [13, 14, 15]
+    },
+    {
+      "key": "web-design",
+      "title": "Nhân viên Thiết kế Web / UI-UX Designer",
+      "skills": ["HTML", "CSS", "Figma", "Adobe Photoshop", "Adobe Illustrator", "UI/UX Design"],
+      "requirements": "Tốt nghiệp chuyên ngành Thiết kế đồ hoạ, Mỹ thuật đa phương tiện hoặc liên quan.\nThành thạo Figma, Adobe Photoshop, Illustrator.\nCó tư duy thẩm mỹ tốt, hiểu nguyên tắc bố cục, màu sắc, typography và trải nghiệm người dùng.\nBiết HTML, CSS cơ bản để phối hợp với lập trình viên.\nCó portfolio các dự án thiết kế website, landing page hoặc ứng dụng di động.",
+      "description": "Thiết kế giao diện website, landing page, banner quảng cáo cho các chiến dịch marketing.\nNghiên cứu người dùng, vẽ wireframe, prototype và hoàn thiện UI trên Figma.\nXây dựng và duy trì design system của công ty.\nLàm việc với đội phát triển để đảm bảo sản phẩm đúng thiết kế trên mọi thiết bị.",
+      "relevantResumes": [21]
+    },
+    {
+      "key": "frontend-react",
+      "title": "Front-end Developer (ReactJS)",
+      "skills": ["JavaScript", "TypeScript", "React", "HTML", "CSS"],
+      "requirements": "Có ít nhất 1 năm kinh nghiệm với ReactJS, nắm vững JavaScript ES6 và TypeScript.\nThành thạo HTML5, CSS3, responsive design, có kinh nghiệm với Tailwind hoặc Sass.\nBiết quản lý state với Redux hoặc React Query, gọi RESTful API.\nCó khả năng chuyển thiết kế Figma thành giao diện chính xác đến từng pixel.",
+      "description": "Phát triển giao diện cho ứng dụng web quản lý bán hàng và ứng dụng Zalo Mini App.\nTối ưu hiệu năng, khả năng truy cập và trải nghiệm người dùng.\nPhối hợp với designer và backend để hoàn thiện tính năng, viết tài liệu và review code.",
+      "relevantResumes": []
+    },
+    {
+      "key": "tester",
+      "title": "Kỹ sư Kiểm thử phần mềm (Tester / QA)",
+      "skills": ["Manual Testing", "Test Case", "SQL", "Postman", "Jira"],
+      "requirements": "Tốt nghiệp chuyên ngành Công nghệ thông tin hoặc liên quan.\nNắm vững quy trình kiểm thử phần mềm, các kỹ thuật thiết kế test case.\nCó kinh nghiệm kiểm thử chức năng web và mobile, kiểm thử API bằng Postman.\nBiết viết câu truy vấn SQL để kiểm tra dữ liệu; biết dùng Jira để quản lý lỗi.\nBiết Selenium hoặc kiểm thử tự động là một lợi thế; có chứng chỉ ISTQB là điểm cộng.",
+      "description": "Phân tích yêu cầu, viết test plan, test case và test data.\nThực hiện kiểm thử chức năng, kiểm thử hồi quy cho các sản phẩm của công ty.\nGhi nhận, theo dõi lỗi và phối hợp với lập trình viên để xử lý.\nBáo cáo kết quả kiểm thử, đề xuất cải tiến chất lượng sản phẩm.",
+      "relevantResumes": []
+    },
+    {
+      "key": "business-analyst",
+      "title": "Business Analyst (BA) phần mềm",
+      "skills": ["Business Analysis", "UML", "SQL", "Jira", "Figma"],
+      "requirements": "Tốt nghiệp chuyên ngành Công nghệ thông tin, Hệ thống thông tin quản lý hoặc liên quan.\nCó khả năng khảo sát, phân tích nghiệp vụ và viết tài liệu đặc tả yêu cầu (BRD, SRS, user story).\nBiết vẽ sơ đồ use case, activity, sequence bằng UML; biết vẽ wireframe.\nGiao tiếp tốt, tiếng Anh đọc hiểu tài liệu; biết SQL cơ bản là một lợi thế.",
+      "description": "Làm việc với khách hàng để thu thập và làm rõ yêu cầu nghiệp vụ.\nPhân tích, viết tài liệu đặc tả và truyền đạt yêu cầu cho đội phát triển và kiểm thử.\nTham gia nghiệm thu, hỗ trợ khách hàng sử dụng sản phẩm.\nQuản lý thay đổi yêu cầu trong suốt dự án.",
+      "relevantResumes": []
+    },
+    {
+      "key": "accountant",
+      "title": "Kế toán tổng hợp",
+      "skills": ["Kế toán", "Microsoft Excel", "MISA"],
+      "requirements": "Tốt nghiệp Cao đẳng/Đại học chuyên ngành Kế toán, Kiểm toán, Tài chính.\nCó ít nhất 2 năm kinh nghiệm kế toán tổng hợp.\nNắm vững luật thuế, chế độ kế toán Việt Nam; thành thạo phần mềm MISA và Excel.\nCẩn thận, trung thực, chịu được áp lực công việc cuối tháng, cuối năm.",
+      "description": "Hạch toán các nghiệp vụ kinh tế phát sinh, kiểm tra chứng từ thu chi.\nLập báo cáo thuế hàng tháng, quý, quyết toán thuế cuối năm.\nLập báo cáo tài chính, theo dõi công nợ và tài sản cố định.\nLàm việc với cơ quan thuế và kiểm toán khi có yêu cầu.",
+      "relevantResumes": []
+    }
+  ]
+}
