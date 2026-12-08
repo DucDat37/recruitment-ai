@@ -29,7 +29,8 @@ def test_claim_marks_the_job_running_and_the_resume_processing():
     select_sql, select_params = conn.statements[0]
     assert "status = %s" in select_sql and "attempts < max_attempts" in select_sql
     assert "ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED" in select_sql
-    assert select_params == ("QUEUED", "PARSE_RESUME", "EMBED_RESUME")
+    assert select_params == ("QUEUED", "PARSE_RESUME", "EMBED_RESUME", "EMBED_JOB")
+    assert "job_id" in select_sql
 
     [(running_sql, running_params)] = conn.sql("UPDATE ai_processing_jobs")
     assert "attempts = attempts + 1" in running_sql and "started_at = NOW(6)" in running_sql
@@ -114,7 +115,7 @@ def test_stale_jobs_are_requeued_or_failed():
     ]
     conn = FakeConnection().on("INTERVAL %s MINUTE", rows)
     assert queue.requeue_stale(conn, 15) == ["a", "b"]
-    assert conn.statements[0][1] == ("RUNNING", "PARSE_RESUME", "EMBED_RESUME", 15)
+    assert conn.statements[0][1] == ("RUNNING", "PARSE_RESUME", "EMBED_RESUME", "EMBED_JOB", 15)
     updates = conn.sql("UPDATE ai_processing_jobs")
     assert [params[0] for _, params in updates] == ["QUEUED", "FAILED"]
     assert updates[0][1][1] == "STALE: no result within 15 minutes"
@@ -133,3 +134,26 @@ def test_enqueue_inserts_a_queued_job():
 def test_enqueue_rejects_other_task_types():
     with pytest.raises(ValueError):
         queue.enqueue(FakeConnection().cursor(), "MATCH", 7)
+
+
+def test_claim_returns_the_job_posting_of_embed_job():
+    row = {"id": "job-2", "task_type": "EMBED_JOB", "resume_id": None, "job_id": 40, "attempts": 0, "max_attempts": 3}
+    conn = FakeConnection().on("FOR UPDATE SKIP LOCKED", [row])
+    claimed = queue.claim(conn, ("EMBED_JOB",))
+    assert claimed == Job(id="job-2", task_type="EMBED_JOB", resume_id=None, attempts=1, max_attempts=3, job_id=40)
+    assert not conn.sql("UPDATE resumes")
+
+
+def test_enqueue_embed_job_inserts_the_job_posting():
+    conn = FakeConnection()
+    queue_id = queue.enqueue(conn.cursor(), "EMBED_JOB", job_id=40)
+    [(sql, params)] = conn.statements
+    assert sql.startswith("INSERT INTO ai_processing_jobs (id, job_id, task_type, status)")
+    assert params == (queue_id, 40, "EMBED_JOB", "QUEUED")
+
+
+def test_enqueue_needs_the_target_of_the_task_type():
+    with pytest.raises(ValueError):
+        queue.enqueue(FakeConnection().cursor(), "EMBED_JOB", 7)
+    with pytest.raises(ValueError):
+        queue.enqueue(FakeConnection().cursor(), "EMBED_RESUME", job_id=40)
