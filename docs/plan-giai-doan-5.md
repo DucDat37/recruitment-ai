@@ -3,7 +3,7 @@
 ## Ngữ cảnh cho phiên mới
 
 - Repo này nằm ở `D:\recruitment-ai`. Đây là service Python xử lý CV cho đồ án tốt nghiệp, chạy cạnh backend Java `D:\recruitment-be` (Spring Boot, MySQL 8, Flyway).
-- Plan tổng của giai đoạn 5, gồm cả phía Java và **hợp đồng giữa hai bên**: `D:\recruitment-be\docs\plan-uc-19-22-ai-xu-ly-cv.md`. Khi plan này và hợp đồng lệch nhau thì hợp đồng đúng; sửa hợp đồng trước rồi mới sửa code.
+- **Hợp đồng giữa hai bên**: `D:\recruitment-be\docs\ai-service-contract.md` (tách ra từ plan tổng ngày 08/12/2026). Plan tổng của giai đoạn 5, gồm cả phía Java: `D:\recruitment-be\docs\plan-uc-19-22-ai-xu-ly-cv.md`. Khi plan này và hợp đồng lệch nhau thì hợp đồng đúng; sửa hợp đồng trước rồi mới sửa code. Thư mục `docs/` của recruitment-be không được git theo dõi, nên hai file này chỉ có trên máy.
 - Service này **không mở HTTP**. Nó là một worker: lấy tác vụ từ bảng `ai_processing_jobs` trong MySQL, xử lý, ghi kết quả lại MySQL và Qdrant.
 - Backend Java sở hữu schema (Flyway). Repo này **không tạo, không sửa bảng**.
 
@@ -119,7 +119,7 @@ Thư viện: `pymysql`, `pydantic`, `pydantic-settings`, `python-dotenv`, `cloud
 
 ## Hợp đồng với Java (tóm tắt)
 
-Đầy đủ ở plan bên recruitment-be. Những điểm bắt buộc:
+Đầy đủ ở `recruitment-be/docs/ai-service-contract.md`. Những điểm bắt buộc:
 - Chỉ ghi: `ai_processing_jobs` (trạng thái, thêm `EMBED_RESUME`), `resumes.parse_status`, `model_versions` (dòng của mình), `resume_extractions`, `resume_skills`, `resume_embeddings`. Chỉ đọc: `resumes`, `skills`, `skill_aliases`.
 - Mọi thời gian dùng `NOW(6)` trong SQL.
 - Lấy việc: `SELECT ... WHERE status='QUEUED' AND task_type IN ('PARSE_RESUME','EMBED_RESUME') AND attempts < max_attempts ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, rồi `RUNNING`, `attempts + 1`, `started_at = NOW(6)`.
@@ -140,7 +140,7 @@ Thư viện: `pymysql`, `pydantic`, `pydantic-settings`, `python-dotenv`, `cloud
 - `unmatchedSkills[]`: kỹ năng LLM tìm được nhưng không có trong từ điển.
 - `warnings[]`: `LLM_UNAVAILABLE`, `LLM_INVALID_OUTPUT`, `LOW_TEXT` (dưới 300 ký tự không tính khoảng trắng), `TRUNCATED`.
 
-Ví dụ đầy đủ ở plan bên recruitment-be.
+Ví dụ đầy đủ ở `recruitment-be/docs/ai-service-contract.md`.
 
 ## Chi tiết từng phần
 
@@ -223,4 +223,4 @@ Thứ tự M1 → M2 trước M3 để thử chất lượng trích xuất trên
 ## Câu hỏi còn mở
 
 1. Xác nhận D9.
-2. Ghi vào hợp đồng bên recruitment-be: model `qwen3:8b` (D4; Q4 vẫn ghi "còn chốt") và namespace UUID v5 của point Qdrant (`NAMESPACE_URL`).
+2. ~~Ghi vào hợp đồng model `qwen3:8b` và namespace UUID v5 của point Qdrant.~~ Đã ghi vào `ai-service-contract.md` ngày 08/12/2026.
