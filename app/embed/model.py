@@ -20,7 +20,11 @@ class Embedder:
 
         self.model_name = model_name
         self._model = SentenceTransformer(model_name, device="cpu")
-        self.dimensions = int(self._model.get_sentence_embedding_dimension())
+        # sentence-transformers renamed get_sentence_embedding_dimension; keep working with older releases.
+        get_dimension = getattr(self._model, "get_embedding_dimension", None)
+        if get_dimension is None:
+            get_dimension = self._model.get_sentence_embedding_dimension
+        self.dimensions = int(get_dimension())
 
     def embed(self, text: str) -> List[float]:
         """A vector of length 1, so the cosine and the dot product agree."""

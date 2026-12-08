@@ -134,7 +134,7 @@ Thư viện: `pymysql`, `pydantic`, `pydantic-settings`, `python-dotenv`, `cloud
 
 **Lưu vào `resume_extractions.extracted_data`** (`ExtractedData`) = các trường trên, cộng:
 - `schemaVersion: 1`.
-- `contact.email`, `contact.phone`: ưu tiên kết quả regex; không có thì chỉ giữ giá trị của LLM khi hợp lệ (email đúng định dạng, số điện thoại 8 đến 15 chữ số). Số điện thoại chỉ nhận dạng Việt Nam (`0` hoặc `+84` rồi 9 đến 10 chữ số), lưu dạng chữ số bắt đầu bằng `0`.
+- `contact.email`, `contact.phone`: ưu tiên kết quả regex; không có thì chỉ giữ giá trị của LLM khi hợp lệ (email đúng định dạng, số điện thoại 8 đến 15 chữ số). Regex chỉ tìm số Việt Nam (`0` hoặc `+84` rồi 9 đến 10 chữ số). Số lưu luôn chỉ có chữ số (có thể có `+` ở đầu): số Việt Nam bắt đầu bằng `0`, số khác do LLM trả về giữ `+` nếu có (`123-456-7890` → `1234567890`), chốt 08/12/2026.
 - `totalExperienceMonths`: tính bằng code, tính cả tháng bắt đầu lẫn tháng kết thúc, gộp các khoảng trùng nhau, `endDate = null` thì tính tới tháng hiện tại. Có kinh nghiệm nhưng không đọc được ngày nào thì `null`; không có kinh nghiệm thì `0`.
 - `skills[] { skillId, name, matchedText, confidence, source }` với `source` là `LLM`, `DICTIONARY` hoặc `BOTH`.
 - `unmatchedSkills[]`: kỹ năng LLM tìm được nhưng không có trong từ điển.
