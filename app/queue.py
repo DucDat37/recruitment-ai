@@ -2,7 +2,7 @@
 
 recruitment-be adds ``QUEUED`` rows; this worker claims them with ``FOR UPDATE SKIP LOCKED`` so several workers
 never take the same job. The rules (retries, stale jobs, ``resumes.parse_status``) follow the contract in
-``recruitment-be/docs/plan-uc-19-22-ai-xu-ly-cv.md``. Every timestamp is written with ``NOW(6)``.
+``recruitment-be/docs/ai-service-contract.md``. Every timestamp is written with ``NOW(6)``.
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ a skill dictionary, and stores resume embeddings in Qdrant.
   `ai_processing_jobs` is the job queue.
 - **recruitment-be owns the schema** (Flyway). Never create, alter or drop tables here.
 - The contract (which tables each side writes, job states, the `extracted_data` format, `source_hash`, Qdrant
-  naming) is in `recruitment-be/docs/plan-uc-19-22-ai-xu-ly-cv.md`. If code and contract disagree, fix the
+  naming) is in `recruitment-be/docs/ai-service-contract.md`. If code and contract disagree, fix the
   contract first, then the code, and tell the user.
 - Write timestamps with `NOW(6)` in SQL; sessions use `time_zone = '+07:00'` (see `app/db.py`).
 - Skill text must be normalized with `app/normalize.py`, which mirrors `SkillNormalizer` in the backend.
