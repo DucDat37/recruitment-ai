@@ -18,9 +18,13 @@ from app.db import transaction
 PARSE_RESUME = "PARSE_RESUME"
 EMBED_RESUME = "EMBED_RESUME"
 EMBED_JOB = "EMBED_JOB"
-TASK_TYPES = (PARSE_RESUME, EMBED_RESUME, EMBED_JOB)
-RESUME_TASKS = (PARSE_RESUME, EMBED_RESUME)
-"""Task types whose target is ``resume_id``; ``EMBED_JOB`` targets ``job_id`` (a job posting)."""
+MATCH_RESUME = "MATCH_RESUME"
+MATCH_JOB = "MATCH_JOB"
+TASK_TYPES = (PARSE_RESUME, EMBED_RESUME, EMBED_JOB, MATCH_RESUME, MATCH_JOB)
+RESUME_TASKS = (PARSE_RESUME, EMBED_RESUME, MATCH_RESUME)
+"""Task types whose target is ``resume_id``."""
+JOB_TASKS = (EMBED_JOB, MATCH_JOB)
+"""Task types whose target is ``job_id``, a job posting."""
 
 STATUS_QUEUED = "QUEUED"
 STATUS_RUNNING = "RUNNING"
@@ -39,7 +43,7 @@ class Job:
     """Attempts made so far, this one included (claiming adds one)."""
     max_attempts: int
     job_id: Optional[int] = None
-    """The job posting of an ``EMBED_JOB`` (``ai_processing_jobs.job_id``); None for resume tasks."""
+    """The job posting of an ``EMBED_JOB`` or ``MATCH_JOB`` (``ai_processing_jobs.job_id``); None for resume tasks."""
 
     @property
     def is_last_attempt(self) -> bool:
@@ -141,15 +145,15 @@ def requeue_stale(conn: Connection, minutes: int, task_types: Sequence[str] = TA
 def enqueue(cur, task_type: str, resume_id: Optional[int] = None, job_id: Optional[int] = None) -> str:
     """Adds a ``QUEUED`` job inside the caller's transaction and returns its id.
 
-    Resume tasks need ``resume_id``; ``EMBED_JOB`` needs ``job_id`` (the job posting), as the table's CHECK
-    constraint requires.
+    Resume tasks need ``resume_id``; ``EMBED_JOB`` and ``MATCH_JOB`` need ``job_id`` (the job posting), as the
+    table's CHECK constraint requires.
     """
     if task_type not in TASK_TYPES:
         raise ValueError(f"unsupported task type {task_type}")
     queue_id = str(uuid.uuid4())
-    if task_type == EMBED_JOB:
+    if task_type in JOB_TASKS:
         if job_id is None:
-            raise ValueError("EMBED_JOB needs a job_id")
+            raise ValueError(f"{task_type} needs a job_id")
         cur.execute(
             "INSERT INTO ai_processing_jobs (id, job_id, task_type, status) VALUES (%s, %s, %s, %s)",
             (queue_id, job_id, task_type, STATUS_QUEUED),
@@ -162,6 +166,26 @@ def enqueue(cur, task_type: str, resume_id: Optional[int] = None, job_id: Option
             (queue_id, resume_id, task_type, STATUS_QUEUED),
         )
     return queue_id
+
+
+def enqueue_once(
+    cur, task_type: str, resume_id: Optional[int] = None, job_id: Optional[int] = None
+) -> Optional[str]:
+    """Like ``enqueue``, but adds nothing when a ``QUEUED`` job of the same type already waits for the same target.
+
+    Returns None then. A ``RUNNING`` job does not count: it may have read the data before the change that calls this.
+    Two workers that finish at the same moment can both add one; the extra run finds every pair unchanged.
+    """
+    if task_type not in TASK_TYPES:
+        raise ValueError(f"unsupported task type {task_type}")
+    target_column, target = ("resume_id", resume_id) if task_type in RESUME_TASKS else ("job_id", job_id)
+    cur.execute(
+        f"SELECT id FROM ai_processing_jobs WHERE task_type = %s AND {target_column} = %s AND status = %s LIMIT 1",
+        (task_type, target, STATUS_QUEUED),
+    )
+    if cur.fetchone() is not None:
+        return None
+    return enqueue(cur, task_type, resume_id=resume_id, job_id=job_id)
 
 
 def _finish_with_error(cur, job_id: str, task_type: str, resume_id, status: str, message: str) -> None:
