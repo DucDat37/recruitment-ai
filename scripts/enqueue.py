@@ -2,13 +2,16 @@
 
     python scripts\\enqueue.py 12                  # PARSE_RESUME for resume 12
     python scripts\\enqueue.py 12 15 --task EMBED_RESUME
+    python scripts\\enqueue.py 12 --task MATCH_RESUME          # score resume 12 with every shown job
     python scripts\\enqueue.py --latest            # PARSE_RESUME for the newest resume that is not deleted
-    python scripts\\enqueue.py --status 12         # jobs, parse_status, extraction and embedding of resume 12
+    python scripts\\enqueue.py --status 12         # jobs, parse_status, extraction, embedding and matches of resume 12
     python scripts\\enqueue.py 40 --task EMBED_JOB             # EMBED_JOB for job posting 40
     python scripts\\enqueue.py 40 --task EMBED_JOB --status    # status, queue entries and embedding of job 40
+    python scripts\\enqueue.py 40 --task MATCH_JOB             # score job posting 40 with every resume
+    python scripts\\enqueue.py 40 --task MATCH_JOB --status    # queue entries, embedding and matches of job 40
 
-With ``--task EMBED_JOB`` the ids are job posting ids (``jobs.id``), otherwise resume ids.
-Only ids and statuses are printed, never resume or job content.
+With a job task (``EMBED_JOB`` or ``MATCH_JOB``) the ids are job posting ids (``jobs.id``), otherwise resume ids.
+Only ids, counts and statuses are printed, never resume or job content.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.db import connect, transaction  # noqa: E402
-from app.queue import EMBED_JOB, PARSE_RESUME, TASK_TYPES, enqueue  # noqa: E402
+from app.queue import JOB_TASKS, PARSE_RESUME, TASK_TYPES, enqueue  # noqa: E402
 
 
 def show_status(cur, resume_id: int) -> None:
@@ -64,6 +67,7 @@ def show_status(cur, resume_id: int) -> None:
             f"  embedding by {row['model_name']} in Qdrant collection resumes_mv{row['model_version_id']}, "
             f"point {row['vector_ref']}, {row['created_at']:%Y-%m-%d %H:%M:%S}"
         )
+    show_matches(cur, "resume_id", resume_id)
 
 
 def show_job_status(cur, job_id: int) -> None:
@@ -100,23 +104,43 @@ def show_job_status(cur, job_id: int) -> None:
             f"point {row['vector_ref']}, source_hash {row['source_hash'][:12]}..., "
             f"{row['created_at']:%Y-%m-%d %H:%M:%S}"
         )
+    show_matches(cur, "job_id", job_id)
 
 
-def enqueue_jobs(cur, job_ids) -> None:
+def show_matches(cur, column: str, target_id: int) -> None:
+    """How many pairs of a resume (``resume_id``) or of a job posting (``job_id``) are stored, and the best score."""
+    cur.execute(
+        f"SELECT COUNT(*) AS pairs, MAX(score) AS best, MAX(computed_at) AS computed "
+        f"FROM match_results WHERE {column} = %s",
+        (target_id,),
+    )
+    row = cur.fetchone()
+    if not row["pairs"]:
+        print("  matches: none stored yet")
+        return
+    print(
+        f"  matches: {row['pairs']} pairs, best score {row['best']}, "
+        f"last computed {row['computed']:%Y-%m-%d %H:%M:%S}"
+    )
+
+
+def enqueue_jobs(cur, job_ids, task: str) -> None:
     for job_id in job_ids:
         cur.execute("SELECT status FROM jobs WHERE id = %s", (job_id,))
         row = cur.fetchone()
         if row is None:
             print(f"Job posting {job_id} does not exist, skipped", file=sys.stderr)
             continue
-        queue_id = enqueue(cur, EMBED_JOB, job_id=job_id)
+        queue_id = enqueue(cur, task, job_id=job_id)
         note = "" if row["status"] == "PUBLISHED" else f" (the job is {row['status']}: the worker will skip it)"
-        print(f"Queued {EMBED_JOB} {queue_id} for job posting {job_id}{note}")
+        print(f"Queued {task} {queue_id} for job posting {job_id}{note}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("ids", nargs="*", type=int, help="resume ids, or job posting ids with --task EMBED_JOB")
+    parser.add_argument(
+        "ids", nargs="*", type=int, help="resume ids, or job posting ids with a job task (EMBED_JOB, MATCH_JOB)"
+    )
     parser.add_argument("--task", default=PARSE_RESUME, choices=TASK_TYPES)
     parser.add_argument("--latest", action="store_true", help="use the newest resume that is not deleted")
     parser.add_argument("--status", action="store_true", help="only show the queue entries and results")
@@ -125,14 +149,14 @@ def main() -> int:
     conn = connect()
     try:
         with transaction(conn) as cur:
-            if args.task == EMBED_JOB:
+            if args.task in JOB_TASKS:
                 if args.latest or not args.ids:
-                    parser.error("give job posting ids with --task EMBED_JOB (--latest is for resumes)")
+                    parser.error(f"give job posting ids with --task {args.task} (--latest is for resumes)")
                 if args.status:
                     for job_id in args.ids:
                         show_job_status(cur, job_id)
                 else:
-                    enqueue_jobs(cur, args.ids)
+                    enqueue_jobs(cur, args.ids, args.task)
                 return 0
 
             resume_ids = list(args.ids)
