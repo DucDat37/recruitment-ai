@@ -3,7 +3,8 @@
 The input text is fixed by the contract: ``passage: Skills: <skill names>\\n<extracted text>``, with skill names
 from ``resume_skills`` (so a candidate's edits in UC-22 count) ordered by skill id. Its SHA-256 is the
 ``source_hash``: when it matches the stored one, nothing is recomputed. The Qdrant point is written first and
-``resume_embeddings`` after it; a retry after a failure in between overwrites the same point.
+``resume_embeddings`` after it; a retry after a failure in between overwrites the same point. When the resume is
+embedded (or was already), ``MATCH_RESUME`` is queued in the same transaction, unless one is already waiting.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from app.db import transaction
 from app.embed.model import Embedder
 from app.embed.vector_store import VectorStore
 from app.errors import PermanentError
-from app.queue import Job, succeed
+from app.queue import MATCH_RESUME, Job, enqueue_once, succeed
 from app.tasks.parse_resume import SKIPPED_DELETED
 
 PASSAGE_PREFIX = "passage: "
@@ -73,6 +74,7 @@ class EmbedResumeTask:
             existing = cur.fetchone()
             if existing is not None and existing["source_hash"] == digest:
                 succeed(cur, job)
+                enqueue_once(cur, MATCH_RESUME, resume_id=resume_id)
                 return "unchanged, not recomputed"
 
         vector = self._embedder.embed(text)
@@ -97,4 +99,5 @@ class EmbedResumeTask:
                 (resume_id, self._model_version_id, point_id, digest),
             )
             succeed(cur, job)
+            enqueue_once(cur, MATCH_RESUME, resume_id=resume_id)
         return f"DONE, {len(skill_names)} skills, {len(vector)} dimensions, point {point_id}"

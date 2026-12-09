@@ -155,3 +155,34 @@ def test_embedding_again_overwrites_the_point():
     second = vectors.upsert_resume(7, 9, 3, [0.0, 1.0, 0.0], {"source_hash": "b"})
     assert first == second
     assert vectors._client.count(collection_name(9)).count == 1
+
+
+# ---------------------------------------------------------------- matching is queued after embedding
+
+
+def test_embedding_queues_the_matching_task_in_the_same_transaction():
+    conn = connection()
+    EmbedResumeTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, job())
+    [(_, params)] = conn.sql("INSERT INTO ai_processing_jobs")
+    assert params[1:] == (7, "MATCH_RESUME", "QUEUED")
+    assert conn.sql("UPDATE ai_processing_jobs")[0][1][0] == "SUCCEEDED"
+
+
+def test_unchanged_resume_still_queues_the_matching_task():
+    text = "passage: Skills: Java, MySQL\nBackend developer"
+    conn = connection(stored_hash=source_hash(text))
+    EmbedResumeTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, job())
+    [(_, params)] = conn.sql("INSERT INTO ai_processing_jobs")
+    assert params[1:] == (7, "MATCH_RESUME", "QUEUED")
+
+
+def test_no_matching_task_is_added_while_one_is_waiting():
+    conn = connection().on("SELECT id FROM ai_processing_jobs", [{"id": "waiting"}])
+    EmbedResumeTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, job())
+    assert not conn.sql("INSERT INTO ai_processing_jobs")
+
+
+def test_deleted_resume_does_not_queue_matching():
+    conn = connection(deleted_at="2026-12-01 10:00:00")
+    EmbedResumeTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, job())
+    assert not conn.sql("INSERT INTO ai_processing_jobs")

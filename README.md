@@ -70,6 +70,7 @@ Worker lấy tác vụ trong `ai_processing_jobs`:
 - `PARSE_RESUME` (UC-20): tải CV từ Cloudinary, trích xuất rồi ghi `resume_extractions`, `resume_skills`, đặt `parse_status = DONE` và thêm tác vụ `EMBED_RESUME`.
 - `EMBED_RESUME` (UC-21): tính vector của CV, ghi vào Qdrant (collection `resumes_mv{model_version_id}`, xem ở http://localhost:6333/dashboard) và `resume_embeddings`. CV không đổi (cùng `source_hash`) thì không tính lại.
 - `EMBED_JOB` (UC-26): recruitment-be thêm khi nhà tuyển dụng đăng tin. Worker tính vector của tin (tiền tố `query: `, khác CV), ghi vào Qdrant (collection `jobs_mv{model_version_id}`) và `job_embeddings`. Tin không còn đăng lúc xử lý thì bỏ qua; tin không đổi thì không tính lại.
+- `MATCH_RESUME` và `MATCH_JOB` (UC-29): tính điểm cặp CV–tin (điểm kỹ năng trộn với điểm ngữ nghĩa lấy cosine từ Qdrant, không tính lại vector) và ghi `match_results`. Mỗi `EMBED_RESUME` hoặc `EMBED_JOB` thành công thêm một tác vụ matching cùng transaction. Cặp có cả hai hash không đổi thì bỏ qua. Công thức và tham số: `docs/plan-giai-doan-7.md`.
 
 Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
 
@@ -81,6 +82,8 @@ python scripts\enqueue.py 12 15             # cho CV id 12 và 15
 python scripts\enqueue.py --status 12       # xem parse_status, các tác vụ và bản trích xuất của CV 12
 python scripts\enqueue.py 40 --task EMBED_JOB            # EMBED_JOB cho tin tuyển dụng 40
 python scripts\enqueue.py 40 --task EMBED_JOB --status   # trạng thái tin 40, các tác vụ và vector của nó
+python scripts\enqueue.py 12 --task MATCH_RESUME          # chấm điểm CV 12 với mọi tin đang đăng
+python scripts\enqueue.py 40 --task MATCH_JOB --status    # số cặp đã tính và điểm cao nhất của tin 40
 ```
 
 ## Chạy test

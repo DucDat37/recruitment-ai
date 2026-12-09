@@ -9,12 +9,15 @@ Qdrant is a transient error.
 from __future__ import annotations
 
 import uuid
-from typing import List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from app.errors import PermanentError, TransientError
 
 POINT_NAMESPACE = uuid.NAMESPACE_URL
 """Namespace of the UUID v5 point ids, the same for resumes and jobs (see the contract)."""
+
+RETRIEVE_BATCH = 256
+"""Point ids asked for in one request when reading vectors back."""
 
 RESUMES = "resumes"
 JOBS = "jobs"
@@ -95,6 +98,25 @@ class VectorStore:
         except Exception as ex:  # noqa: BLE001 - the client raises several transport and response errors
             raise TransientError("VECTOR_STORE_UNAVAILABLE", ex.__class__.__name__) from ex
         return point
+
+    def get_vectors(self, kind: str, model_version_id: int, point_ids: Sequence[str]) -> Dict[str, List[float]]:
+        """The stored vectors of these point ids, keyed by point id. Ids Qdrant does not hold are left out."""
+        unique = list(dict.fromkeys(point_ids))
+        found: Dict[str, List[float]] = {}
+        if not unique:
+            return found
+        name = collection_name(model_version_id, kind)
+        try:
+            if not self._client.collection_exists(name):
+                return found
+            for start in range(0, len(unique), RETRIEVE_BATCH):
+                records = self._client.retrieve(name, unique[start:start + RETRIEVE_BATCH], with_vectors=True)
+                for record in records:
+                    if record.vector is not None:
+                        found[str(record.id)] = [float(value) for value in record.vector]
+        except Exception as ex:  # noqa: BLE001 - the client raises several transport and response errors
+            raise TransientError("VECTOR_STORE_UNAVAILABLE", ex.__class__.__name__) from ex
+        return found
 
     def _ensure_collection(self, name: str, dimensions: int) -> None:
         if name in self._ready:
