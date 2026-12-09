@@ -63,7 +63,9 @@
       ],
       "requirements": "Tốt nghiệp chuyên ngành Công nghệ thông tin hoặc liên quan.\nNắm vững quy trình kiểm thử phần mềm, các kỹ thuật thiết kế test case.\nCó kinh nghiệm kiểm thử chức năng web và mobile, kiểm thử API bằng Postman.\nBiết viết câu truy vấn SQL để kiểm tra dữ liệu; biết dùng Jira để quản lý lỗi.\nBiết Selenium hoặc kiểm thử tự động là một lợi thế; có chứng chỉ ISTQB là điểm cộng.",
       "description": "Phân tích yêu cầu, viết test plan, test case và test data.\nThực hiện kiểm thử chức năng, kiểm thử hồi quy cho các sản phẩm của công ty.\nGhi nhận, theo dõi lỗi và phối hợp với lập trình viên để xử lý.\nBáo cáo kết quả kiểm thử, đề xuất cải tiến chất lượng sản phẩm.",
-      "relevantResumes": []
+      "relevantResumes": [
+    13
+  ]
     },
     {
       "key": "business-analyst",
