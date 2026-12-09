@@ -3,9 +3,10 @@
 Run from the repository root with ``python -m app.main``. Ctrl+C finishes the current job and stops; a second
 Ctrl+C stops at once (the job is then requeued as stale after ``STALE_JOB_MINUTES``).
 
-It handles ``PARSE_RESUME`` (UC-20), ``EMBED_RESUME`` (UC-21) and ``EMBED_JOB`` (UC-26, job postings). Start-up
-loads the embedding model, which the first time downloads it (about 1 GB), and registers both model rows in
-``model_versions``; resumes and job postings share the embedding model row.
+It handles ``PARSE_RESUME`` (UC-20), ``EMBED_RESUME`` (UC-21), ``EMBED_JOB`` (UC-26, job postings) and
+``MATCH_RESUME`` and ``MATCH_JOB`` (UC-29, scores of resume and job pairs). Start-up loads the embedding model, which
+the first time downloads it (about 1 GB), and registers the model rows in ``model_versions``; resumes and job
+postings share the embedding model row.
 The log never contains resume or job content: only queue ids, task types, resume or job ids, outcomes and timings.
 """
 
@@ -29,9 +30,14 @@ from app.embed.vector_store import VectorStore
 from app.db import connect
 from app.errors import PermanentError, TransientError
 from app.extract.llm import PROMPT_VERSION, LlmExtractor
+from app.match.score import MODEL_NAME as MATCH_MODEL_NAME
+from app.match.score import MODEL_VERSION as MATCH_MODEL_VERSION
+from app.match.score import MatchWeights
 from app.storage import ResumeStorage, StorageNotConfiguredError
 from app.tasks.embed_job import EmbedJobTask
 from app.tasks.embed_resume import EmbedResumeTask
+from app.tasks.match_job import MatchJobTask
+from app.tasks.match_resume import MatchResumeTask
 from app.tasks.parse_resume import ParseResumeTask
 
 log = logging.getLogger("worker")
@@ -95,7 +101,7 @@ class Worker:
 
     def process(self, job: queue.Job) -> None:
         started = time.perf_counter()
-        target = f"job {job.job_id}" if job.task_type == queue.EMBED_JOB else f"resume {job.resume_id}"
+        target = f"job {job.job_id}" if job.task_type in queue.JOB_TASKS else f"resume {job.resume_id}"
         label = f"Job {job.id} {job.task_type} {target} (attempt {job.attempts}/{job.max_attempts})"
         try:
             summary = self._handlers[job.task_type](self._conn, job)
@@ -152,7 +158,7 @@ def check_ollama(settings: Settings) -> None:
 
 
 def check_qdrant(settings: Settings) -> None:
-    """Warns when Qdrant is down; EMBED_RESUME and EMBED_JOB jobs are retried until it is started."""
+    """Warns when Qdrant is down; embedding and matching jobs are retried until it is started."""
     try:
         requests.get(settings.qdrant_url.rstrip("/") + "/", timeout=5).raise_for_status()
     except requests.RequestException as ex:
@@ -195,15 +201,42 @@ def main() -> int:
         )
         log.info("Embedding model %s (%s dimensions) is model_versions.id %s", settings.embedding_model,
                  embedder.dimensions, embedding_version_id)
+        try:
+            weights = MatchWeights(
+                alpha=settings.match_alpha,
+                low=settings.match_low,
+                high=settings.match_high,
+                optional_skill_factor=settings.match_optional_skill_factor,
+            )
+        except ValueError as ex:
+            log.error("Invalid matching settings: %s", ex)
+            return 1
+        matching_version_id = model_registry.ensure(
+            conn,
+            model_registry.TASK_MATCHING,
+            MATCH_MODEL_NAME,
+            MATCH_MODEL_VERSION,
+            metrics=weights.as_metrics(embedding_version_id),
+        )
+        log.info("Matching model %s %s is model_versions.id %s", MATCH_MODEL_NAME, MATCH_MODEL_VERSION,
+                 matching_version_id)
         check_qdrant(settings)
 
         parse = ParseResumeTask(storage, LlmExtractor(settings), model_version_id, settings.max_text_chars)
         vectors = VectorStore(settings.qdrant_url)
         embed_resume = EmbedResumeTask(embedder, vectors, embedding_version_id)
         embed_job = EmbedJobTask(embedder, vectors, embedding_version_id)
+        match_resume = MatchResumeTask(vectors, weights, embedding_version_id, matching_version_id)
+        match_job = MatchJobTask(vectors, weights, embedding_version_id, matching_version_id)
         worker = Worker(
             settings,
-            {queue.PARSE_RESUME: parse.run, queue.EMBED_RESUME: embed_resume.run, queue.EMBED_JOB: embed_job.run},
+            {
+                queue.PARSE_RESUME: parse.run,
+                queue.EMBED_RESUME: embed_resume.run,
+                queue.EMBED_JOB: embed_job.run,
+                queue.MATCH_RESUME: match_resume.run,
+                queue.MATCH_JOB: match_job.run,
+            },
         )
 
         def on_interrupt(signum, frame):  # noqa: ARG001 - signal handler signature

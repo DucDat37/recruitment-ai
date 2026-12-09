@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     stale_job_minutes: int = Field(default=15, gt=0)
     max_text_chars: int = Field(default=15000, gt=0)
 
+    # Matching (phase 7): score = alpha * skill score + (1 - alpha) * semantic score, see docs/plan-giai-doan-7.md
+    match_alpha: float = Field(default=0.8, ge=0, le=1)
+    match_low: float = 0.75
+    match_high: float = 0.92
+    match_optional_skill_factor: float = Field(default=0.5, ge=0)
+
 
 @lru_cache
 def get_settings() -> Settings:
