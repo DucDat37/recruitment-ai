@@ -5,7 +5,8 @@ ordered by skill id, then the requirements and the description, one part per lin
 their line. Job text uses the e5 prefix ``query: `` while resumes use ``passage: ``, as the phase 6 experiment
 chose. Its SHA-256 is the ``source_hash``: when it matches the stored one, nothing is recomputed. A job that is no
 longer published when the task runs is skipped. The Qdrant point is written first and ``job_embeddings`` after it;
-a retry after a failure in between overwrites the same point.
+a retry after a failure in between overwrites the same point. When the job is embedded (or was already), ``MATCH_JOB``
+is queued in the same transaction, unless one is already waiting.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from app.db import transaction
 from app.embed.model import Embedder
 from app.embed.vector_store import VectorStore
 from app.errors import PermanentError
-from app.queue import Job, succeed
+from app.queue import MATCH_JOB, Job, enqueue_once, succeed
 from app.tasks.embed_resume import source_hash
 
 QUERY_PREFIX = "query: "
@@ -86,6 +87,7 @@ class EmbedJobTask:
             existing = cur.fetchone()
             if existing is not None and existing["source_hash"] == digest:
                 succeed(cur, job)
+                enqueue_once(cur, MATCH_JOB, job_id=job_id)
                 return "unchanged, not recomputed"
 
         vector = self._embedder.embed(text)
@@ -110,4 +112,5 @@ class EmbedJobTask:
                 (job_id, self._model_version_id, point_id, digest),
             )
             succeed(cur, job)
+            enqueue_once(cur, MATCH_JOB, job_id=job_id)
         return f"DONE, {len(skill_names)} skills, {len(vector)} dimensions, point {point_id}"

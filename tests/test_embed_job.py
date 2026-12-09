@@ -132,3 +132,26 @@ def test_queue_entry_without_job_id_fails_permanently():
     with pytest.raises(PermanentError) as error:
         EmbedJobTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(connection(), queue_entry(job_id=None))
     assert error.value.code == "JOB_NOT_FOUND"
+
+
+# ---------------------------------------------------------------- matching is queued after embedding
+
+
+def test_embedding_queues_the_matching_task_for_the_job_posting():
+    conn = connection()
+    EmbedJobTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, queue_entry())
+    [(_, params)] = conn.sql("INSERT INTO ai_processing_jobs")
+    assert params[1:] == (40, "MATCH_JOB", "QUEUED")
+
+
+def test_unchanged_job_still_queues_the_matching_task():
+    conn = connection(stored_hash=source_hash(TEXT))
+    EmbedJobTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, queue_entry())
+    [(_, params)] = conn.sql("INSERT INTO ai_processing_jobs")
+    assert params[1:] == (40, "MATCH_JOB", "QUEUED")
+
+
+def test_a_job_that_is_not_published_does_not_queue_matching():
+    conn = connection(published=0)
+    EmbedJobTask(FakeEmbedder(), store(), MODEL_VERSION_ID).run(conn, queue_entry())
+    assert not conn.sql("INSERT INTO ai_processing_jobs")
