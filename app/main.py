@@ -4,7 +4,8 @@ Run from the repository root with ``python -m app.main``. Ctrl+C finishes the cu
 Ctrl+C stops at once (the job is then requeued as stale after ``STALE_JOB_MINUTES``).
 
 It handles ``PARSE_RESUME`` (UC-20), ``EMBED_RESUME`` (UC-21), ``EMBED_JOB`` (UC-26, job postings) and
-``MATCH_RESUME`` and ``MATCH_JOB`` (UC-29, scores of resume and job pairs). Start-up loads the embedding model, which
+``MATCH_RESUME`` and ``MATCH_JOB`` (UC-29, scores of resume and job pairs). When the queue is idle it also runs
+the daily evaluation of the matching model (UC-50, ``app/evaluation``). Start-up loads the embedding model, which
 the first time downloads it (about 1 GB), and registers the model rows in ``model_versions``; resumes and job
 postings share the embedding model row.
 The log never contains resume or job content: only queue ids, task types, resume or job ids, outcomes and timings.
@@ -22,6 +23,7 @@ import pymysql
 import requests
 from pymysql.connections import Connection
 
+from app.evaluation.job import EvaluationJob
 from app.rollout import Rollout
 from app import model_registry, queue
 from app.config import Settings, get_settings
@@ -244,6 +246,7 @@ def main() -> int:
         matching_version_id = matching.id
         rollout = Rollout(embedding, matching)
         rollout.start(conn)
+        evaluation = EvaluationJob()
         log.info("Matching model %s %s is model_versions.id %s", MATCH_MODEL_NAME, MATCH_MODEL_VERSION,
                  matching_version_id)
         check_qdrant(settings)
@@ -263,7 +266,7 @@ def main() -> int:
                 queue.MATCH_RESUME: match_resume.run,
                 queue.MATCH_JOB: match_job.run,
             },
-            on_idle=rollout.on_idle,
+            on_idle=lambda idle_conn: (rollout.on_idle(idle_conn), evaluation.on_idle(idle_conn)),
         )
 
         def on_interrupt(signum, frame):  # noqa: ARG001 - signal handler signature
