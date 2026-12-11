@@ -6,6 +6,7 @@ Service Python phân tích CV cho backend [recruitment-be](../recruitment-be) (�
 - Trích thông tin và kỹ năng bằng LLM chạy local (Ollama) kết hợp từ điển kỹ năng trong MySQL (UC-20).
 - Tạo embedding cho CV và lưu vào Qdrant (UC-21).
 - Tạo embedding cho tin tuyển dụng đã đăng (UC-26, giai đoạn 6).
+- Tính số liệu đánh giá Precision@K, Recall@K và NDCG@K cho từng phiên bản matching (UC-50, giai đoạn 11).
 
 Service không mở cổng HTTP. Nó là một worker lấy tác vụ từ bảng `ai_processing_jobs` trong MySQL dùng chung với backend. Chi tiết: [docs/plan-giai-doan-5.md](docs/plan-giai-doan-5.md), [docs/plan-giai-doan-6.md](docs/plan-giai-doan-6.md).
 
@@ -71,6 +72,10 @@ Worker lấy tác vụ trong `ai_processing_jobs`:
 - `EMBED_RESUME` (UC-21): tính vector của CV, ghi vào Qdrant (collection `resumes_mv{model_version_id}`, xem ở http://localhost:6333/dashboard) và `resume_embeddings`. CV không đổi (cùng `source_hash`) thì không tính lại.
 - `EMBED_JOB` (UC-26): recruitment-be thêm khi nhà tuyển dụng đăng tin. Worker tính vector của tin (tiền tố `query: `, khác CV), ghi vào Qdrant (collection `jobs_mv{model_version_id}`) và `job_embeddings`. Tin không còn đăng lúc xử lý thì bỏ qua; tin không đổi thì không tính lại.
 - `MATCH_RESUME` và `MATCH_JOB` (UC-29): tính điểm cặp CV–tin (điểm kỹ năng trộn với điểm ngữ nghĩa lấy cosine từ Qdrant, không tính lại vector) và ghi `match_results`. Mỗi `EMBED_RESUME` hoặc `EMBED_JOB` thành công thêm một tác vụ matching cùng transaction. Cặp có cả hai hash không đổi thì bỏ qua. Công thức và tham số: `docs/plan-giai-doan-7.md`.
+
+Phiên bản embedding mới: worker đăng ký ở trạng thái `DRAFT`, tính lại vector cho dữ liệu cũ, rồi mới chuyển sang `ACTIVE` và cho phiên bản cũ nghỉ trong cùng một transaction. Matching chờ cho đến khi phiên bản embedding đã `ACTIVE`.
+
+Đánh giá mô hình (UC-50) không đi qua `ai_processing_jobs`. Worker kiểm tra mỗi 10 phút khi rảnh; chạy khi chưa có số liệu nào hoặc số liệu mới nhất đã cũ hơn 24 giờ. Mỗi lần chạy tính Precision@K, Recall@K và NDCG@K cho mọi phiên bản MATCHING, ghi ba dòng (K = 5, 10, 20) vào `evaluation_results`. Ứng viên chưa bấm gợi ý nào thì bị loại khỏi số liệu và được đếm trong `excluded_candidates`. Công thức nằm ở `app/evaluation/metrics.py`, logic chạy ở `app/evaluation/job.py`.
 
 Ctrl+C: làm xong tác vụ đang chạy rồi dừng; bấm lần nữa để dừng ngay (tác vụ dở được trả về hàng đợi sau `STALE_JOB_MINUTES` phút). Log chỉ ghi id, loại tác vụ, kết quả và thời gian, không ghi nội dung CV.
 
