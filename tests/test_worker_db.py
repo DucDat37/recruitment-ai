@@ -78,14 +78,18 @@ def delete_test_models(conn):
 @pytest.fixture
 def model_version_id(conn):
     version = f"pytest-{uuid.uuid4().hex[:12]}"
-    yield model_registry.ensure(conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version)
+    yield model_registry.ensure_row(
+        conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version, activate_now=False
+    ).id
     delete_test_models(conn)
 
 
 @pytest.fixture
 def embedding_version_id(conn):
     version = f"pytest-{uuid.uuid4().hex[:12]}"
-    yield model_registry.ensure(conn, model_registry.TASK_EMBEDDING, TEST_MODEL_NAME, version, 3)
+    yield model_registry.ensure_row(
+        conn, model_registry.TASK_EMBEDDING, TEST_MODEL_NAME, version, 3, activate_now=False
+    ).id
     delete_test_models(conn)
 
 
@@ -104,8 +108,10 @@ def test_model_registry_returns_the_same_row(conn, model_version_id):
     with transaction(conn) as cur:
         cur.execute("SELECT version, status FROM model_versions WHERE id = %s", (model_version_id,))
         version = cur.fetchone()
-    assert version["status"] == "ACTIVE"
-    again = model_registry.ensure(conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version["version"])
+    assert version["status"] == "DRAFT"  # the fixture inserts DRAFT rows
+    again = model_registry.ensure_row(
+        conn, model_registry.TASK_EXTRACTION, TEST_MODEL_NAME, version["version"], activate_now=False
+    ).id
     assert again == model_version_id
 
 

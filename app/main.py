@@ -22,6 +22,7 @@ import pymysql
 import requests
 from pymysql.connections import Connection
 
+from app.rollout import Rollout
 from app import model_registry, queue
 from app.config import Settings, get_settings
 from app.embed.model import MODEL_VERSION as EMBEDDING_VERSION
@@ -48,9 +49,15 @@ DB_RETRY_SECONDS = 10
 
 
 class Worker:
-    def __init__(self, settings: Settings, handlers: Dict[str, Handler]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        handlers: Dict[str, Handler],
+        on_idle: Optional[Callable[[Connection], None]] = None,
+    ) -> None:
         self._settings = settings
         self._handlers = handlers
+        self._on_idle = on_idle
         self._task_types = tuple(handlers)
         self._conn: Optional[Connection] = None
         self._stopping = False
@@ -81,6 +88,7 @@ class Worker:
                     if not idle_logged:
                         log.info("No job in the queue; waiting (Ctrl+C to stop)")
                         idle_logged = True
+                    self._run_idle_check()
                     self._sleep(self._settings.poll_interval_seconds)
                     continue
                 idle_logged = False
@@ -89,6 +97,15 @@ class Worker:
             if self._conn is not conn:
                 _close_quietly(self._conn)
         log.info("Stopped")
+
+    def _run_idle_check(self) -> None:
+        """Lets the model rollout check its progress. A MySQL error only delays the check."""
+        if self._on_idle is None:
+            return
+        try:
+            self._on_idle(self._conn)
+        except pymysql.MySQLError as ex:
+            log.warning("Model rollout check failed (%s), trying again later", ex.__class__.__name__)
 
     def _ensure_connection(self) -> None:
         """Replaces the connection when MySQL dropped it (restart, idle timeout)."""
@@ -182,9 +199,10 @@ def main() -> int:
         return 1
 
     try:
-        model_version_id = model_registry.ensure(
+        extraction = model_registry.ensure_row(
             conn, model_registry.TASK_EXTRACTION, settings.llm_model, PROMPT_VERSION
         )
+        model_version_id = extraction.id
         log.info("Extraction model %s %s is model_versions.id %s", settings.llm_model, PROMPT_VERSION,
                  model_version_id)
         check_ollama(settings)
@@ -196,9 +214,12 @@ def main() -> int:
             log.error("Cannot load embedding model %s (%s: %s)", settings.embedding_model,
                       ex.__class__.__name__, ex)
             return 1
-        embedding_version_id = model_registry.ensure(
-            conn, model_registry.TASK_EMBEDDING, settings.embedding_model, EMBEDDING_VERSION, embedder.dimensions
+        # A new embedding row starts as DRAFT; app/rollout.py activates it once its vectors are complete.
+        embedding = model_registry.ensure_row(
+            conn, model_registry.TASK_EMBEDDING, settings.embedding_model, EMBEDDING_VERSION, embedder.dimensions,
+            activate_now=False,
         )
+        embedding_version_id = embedding.id
         log.info("Embedding model %s (%s dimensions) is model_versions.id %s", settings.embedding_model,
                  embedder.dimensions, embedding_version_id)
         try:
@@ -211,13 +232,18 @@ def main() -> int:
         except ValueError as ex:
             log.error("Invalid matching settings: %s", ex)
             return 1
-        matching_version_id = model_registry.ensure(
+        # The matching row waits for a DRAFT embedding row: it must not serve before its embedding does.
+        matching = model_registry.ensure_row(
             conn,
             model_registry.TASK_MATCHING,
             MATCH_MODEL_NAME,
             MATCH_MODEL_VERSION,
             metrics=weights.as_metrics(embedding_version_id),
+            activate_now=embedding.status == model_registry.STATUS_ACTIVE,
         )
+        matching_version_id = matching.id
+        rollout = Rollout(embedding, matching)
+        rollout.start(conn)
         log.info("Matching model %s %s is model_versions.id %s", MATCH_MODEL_NAME, MATCH_MODEL_VERSION,
                  matching_version_id)
         check_qdrant(settings)
@@ -237,6 +263,7 @@ def main() -> int:
                 queue.MATCH_RESUME: match_resume.run,
                 queue.MATCH_JOB: match_job.run,
             },
+            on_idle=rollout.on_idle,
         )
 
         def on_interrupt(signum, frame):  # noqa: ARG001 - signal handler signature
